@@ -27,11 +27,28 @@ authRouter.use((req, res, next) => {
   next()
 })
 
-function configDiscord() {
+const CHEMIN_CALLBACK = "/auth/discord/callback"
+
+// URL de retour OAuth2 déduite du domaine de la requête : https://cineflowoff.com
+// en ligne, http://localhost:3000 en local, sans rien changer à la main.
+// Discord refuse toute URL non déclarée dans l'application, un en-tête Host
+// falsifié ne mène donc nulle part.
+function urlRetourDiscord(req) {
+  const hote = String(req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim().toLowerCase()
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(hote)) {
+    return process.env.DISCORD_REDIRECT_URI?.trim() || `http://localhost:3000${CHEMIN_CALLBACK}`
+  }
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(hote)
+  const protoEnTete = String(req.get("x-forwarded-proto") || "").split(",")[0].trim()
+  const protocole = local ? (protoEnTete || req.protocol || "http") : "https"
+  return `${protocole}://${hote}${CHEMIN_CALLBACK}`
+}
+
+function configDiscord(req) {
   return {
     clientId: process.env.DISCORD_CLIENT_ID?.trim() ?? "",
     clientSecret: process.env.DISCORD_CLIENT_SECRET?.trim() ?? "",
-    redirectUri: process.env.DISCORD_REDIRECT_URI?.trim() || "http://localhost:3000/auth/discord/callback",
+    redirectUri: urlRetourDiscord(req),
   }
 }
 
@@ -58,7 +75,7 @@ function erreurAuth(req, res, statut, titre, message) {
 
 // 1) Redirection vers Discord avec un state aléatoire signé.
 authRouter.get("/discord", (req, res) => {
-  const { clientId, clientSecret, redirectUri } = configDiscord()
+  const { clientId, clientSecret, redirectUri } = configDiscord(req)
 
   if (!clientId || !clientSecret) {
     return erreurAuth(
@@ -87,7 +104,7 @@ authRouter.get("/discord", (req, res) => {
 
 // 2) Retour de Discord : vérification du state, échange du code, création de la session.
 authRouter.get("/discord/callback", async (req, res) => {
-  const { clientId, clientSecret, redirectUri } = configDiscord()
+  const { clientId, clientSecret, redirectUri } = configDiscord(req)
 
   if (!clientId || !clientSecret) {
     return erreurAuth(req, res, 503, "Connexion Discord indisponible", "La configuration Discord est incomplète sur ce serveur.")

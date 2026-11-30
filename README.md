@@ -109,8 +109,8 @@ par Render). Les données sont dans Supabase (voir ci-dessus).
 1. Pousser le dépôt sur GitHub.
 2. Sur https://dashboard.render.com : **New > Blueprint**, choisir le dépôt.
 3. Renseigner les valeurs demandées : `DATABASE_URL`, `HEIWA_CLE`, `HEIWA_SITE`, `TMDB_KEY`,
-   `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI`
-   (`https://<service>.onrender.com/auth/discord/callback`).
+   `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (l'URL de retour Discord est
+   déduite automatiquement du domaine).
    `SESSION_SECRET` est généré automatiquement.
 4. Une fois en ligne :
    - ajouter l'URL de redirection dans l'application Discord (OAuth2) ;
@@ -130,13 +130,14 @@ Chaque push sur `main` redéploie automatiquement.
 2. Dans **OAuth2**, copie le **Client ID** et génère un **Client Secret**.
 3. Ajoute une URL de redirection autorisée :
    `http://localhost:3000/auth/discord/callback`
-   (ou l'URL publique exacte du site en production).
+   et l'URL publique du site en production, par exemple
+   `https://cineflowoff.com/auth/discord/callback`. Le site choisit
+   automatiquement celle qui correspond au domaine visité.
 4. Renseigne le `.env` :
 
 ```dotenv
 DISCORD_CLIENT_ID=…
 DISCORD_CLIENT_SECRET=…
-DISCORD_REDIRECT_URI=http://localhost:3000/auth/discord/callback
 SESSION_SECRET=…
 ```
 
@@ -164,7 +165,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `TMDB_KEY` | Clé API TMDB v3 (recommandée : affiches, notes, liste des saisons). |
 | `DISCORD_CLIENT_ID` | Client ID de l'application Discord. |
 | `DISCORD_CLIENT_SECRET` | Client Secret de l'application Discord. |
-| `DISCORD_REDIRECT_URI` | URL de retour OAuth2, identique à celle déclarée dans Discord. |
+| `DISCORD_REDIRECT_URI` | Plus nécessaire : l'URL de retour est déduite du domaine visité (`https://<domaine>/auth/discord/callback`). Seulement utilisée en secours si l'en-tête Host est invalide. |
 | `DISCORD_SERVER_LINK` | Invitation du serveur Discord affichée dans le pied de page (facultatif). |
 | `SESSION_SECRET` | Secret HMAC des cookies de session, obligatoire en production. |
 
