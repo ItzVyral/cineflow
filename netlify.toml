@@ -1,0 +1,8 @@
+# Les fichiers de public/ sont servis directement par le CDN ;
+# tout le reste (pages, /api, /auth…) est traité par l'app Express
+# via netlify/server/index.mjs.
+[build]
+  publish = "public"
+
+[server]
+  region = "fra"
