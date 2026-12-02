@@ -383,6 +383,80 @@ export async function disponibilitesLot(type, ids) {
     .filter((id) => Number.isSafeInteger(id) && id > 0))]
 
   const sortie = new Map()
+
+  // Réponse depuis l'index local du catalogue (/export/titles) : aucun appel en lot.
+  // Si l'index n'est pas encore prêt, on renvoie une réponse vide plutôt que de
+  // retomber sur /available en lot (plafonné à 100 000 titres par jour).
+  const index = await indexCatalogue()
+  for (const id of numeros) {
+    const titre = index?.get(`${type}:${id}`)
+    if (titre) sortie.set(id, { ...titre, available: true })
+  }
+  return sortie
+}
+
+// --- Index du catalogue (/export/titles) -------------------------------------
+// Doc : https://heiwastream.fr/docs/api-importer. 10 exports par heure au plus ;
+// une réponse 304 (ETag inchangé) ne compte pas. On rafraîchit toutes les 30 min.
+
+const RAFRAICHIR_INDEX_MS = 30 * 60_000
+const etatIndex = { map: null, etag: null, prochain: 0, enCours: null }
+
+async function chargerIndex() {
+  const cle = process.env.HEIWA_CLE
+  if (!cle) return
+  const reponse = await fetch(`${BASE}/export/titles`, {
+    headers: {
+      Authorization: `Bearer ${cle}`,
+      "User-Agent": "CineFlow/1.2",
+      "Accept-Encoding": "gzip, br",
+      ...(etatIndex.etag && etatIndex.map ? { "If-None-Match": etatIndex.etag } : {}),
+    },
+    signal: AbortSignal.timeout(60_000),
+  })
+
+  if (reponse.status === 304) {
+    etatIndex.prochain = Date.now() + RAFRAICHIR_INDEX_MS
+    return
+  }
+  if (!reponse.ok) {
+    // 503 au redémarrage de HeiwaStream, 429 si trop d'exports : on attend Retry-After.
+    const attente = Number(reponse.headers.get("Retry-After"))
+    etatIndex.prochain = Date.now() + (Number.isFinite(attente) && attente > 0 ? attente * 1000 : 5 * 60_000)
+    await reponse.body?.cancel().catch(() => {})
+    return
+  }
+
+  const donnees = await reponse.json()
+  const map = new Map()
+  for (const titre of Array.isArray(donnees?.results) ? donnees.results : []) {
+    const id = Number(titre?.tmdb)
+    if ((titre?.type === "movie" || titre?.type === "tv") && Number.isSafeInteger(id) && id > 0) {
+      map.set(`${titre.type}:${id}`, { languages: titre.languages ?? [], quality: titre.quality ?? null })
+    }
+  }
+  if (map.size) {
+    etatIndex.map = map
+    etatIndex.etag = reponse.headers.get("ETag")
+  }
+  etatIndex.prochain = Date.now() + RAFRAICHIR_INDEX_MS
+}
+
+/** Index `type:tmdb` des titres lisibles, ou null s'il n'a pas encore pu être chargé. */
+export async function indexCatalogue() {
+  if (Date.now() >= etatIndex.prochain && !etatIndex.enCours) {
+    etatIndex.enCours = chargerIndex()
+      .catch(() => { etatIndex.prochain = Date.now() + 5 * 60_000 })
+      .finally(() => { etatIndex.enCours = null })
+  }
+  // Premier chargement : on l'attend (quelques secondes) ; ensuite, rafraîchissement en arrière-plan.
+  if (!etatIndex.map && etatIndex.enCours) await etatIndex.enCours
+  return etatIndex.map
+}
+
+/** Ancienne interrogation par lots de /available, gardée hors service (plafond journalier). */
+async function disponibilitesParLots(type, numeros) {
+  const sortie = new Map()
   for (let index = 0; index < numeros.length; index += 100) {
     const lot = numeros.slice(index, index + 100)
     const donnees = await enCache(`dispo-lot:${type}:${lot.join(",")}`, 10,

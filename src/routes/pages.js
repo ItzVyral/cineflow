@@ -1536,10 +1536,11 @@ pagesRouter.get("/mentions-legales", (req, res) => {
 
       <h2>Données personnelles</h2>
       <p>La connexion se fait avec Discord. CineFlow enregistre uniquement ton identifiant Discord, ton pseudo et les éléments publics de ton profil (avatar, décoration, bannière, badges), ainsi que tes favoris, ta liste, ta progression de lecture et tes titres récemment vus. Aucune adresse e-mail n'est collectée.</p>
+      <p>Pour suivre la fréquentation, chaque lecture est enregistrée (titre, épisode, heure, durée regardée), que tu sois connecté ou non. Sans compte, la lecture est rattachée à un identifiant aléatoire stocké dans un cookie, jamais à ton adresse IP. Ces données ne sont visibles que par l'administrateur du site et sont supprimées au bout de 90 jours.</p>
       <p>Tu peux supprimer ton compte et toutes ces données à tout moment depuis la page <a class="lien" href="/profil">Profil</a>.</p>
 
       <h2>Cookies</h2>
-      <p>Le site utilise seulement des cookies nécessaires à son fonctionnement : la session de connexion et un identifiant technique anonyme pour limiter les abus. Aucun cookie publicitaire ni traceur tiers n'est déposé par CineFlow.</p>
+      <p>Le site utilise seulement des cookies nécessaires à son fonctionnement : la session de connexion et un identifiant aléatoire anonyme, qui sert à limiter les abus et à compter les lectures. Aucun cookie publicitaire ni traceur tiers n'est déposé par CineFlow.</p>
     </main>`,
   }))
 })

@@ -839,6 +839,40 @@ footer.pied{position:relative;overflow:hidden;margin-top:90px;padding:0;border-t
   .st-chiffres{grid-template-columns:1fr}
 }
 
+/* --- Panneau admin --------------------------------------------------------- */
+.page-admin{max-width:1240px}
+.page-admin .pl-titre{margin-bottom:30px}
+.ad-cartes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:0 0 36px}
+.ad-carte{display:flex;flex-direction:column;gap:6px;padding:18px 18px 16px;border:1px solid #ffffff1a;border-radius:14px;background:#ffffff05}
+.ad-carte b{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.ad-carte span{font-size:13px;color:var(--doux)}
+.ad-bloc{margin:0 0 40px}
+.ad-bloc h2{margin:0 0 14px}
+.ad-doux{color:var(--doux);font-size:13px}
+.ad-note{margin-top:-10px}
+.ad-reset{margin-left:auto;font-size:13px;font-weight:500;color:var(--doux);text-decoration:underline;text-underline-offset:3px}
+.ad-qui{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.ad-qui img,.ad-anon{width:24px;height:24px;border-radius:50%;flex:none}
+.ad-anon{display:grid;place-items:center;background:#ffffff14;font-size:12px;font-weight:700;color:var(--doux)}
+.ad-qui small{font-size:11px;color:var(--doux)}
+.ad-qui:hover span{text-decoration:underline}
+.ad-quoi a:hover,.ad-table td a:hover{text-decoration:underline}
+.ad-quoi small,.ad-table small{color:var(--doux);font-size:11.5px;font-weight:600}
+.ad-direct,.ad-top{list-style:none;margin:0;padding:0;border-top:1px solid #ffffff14}
+.ad-direct li,.ad-top li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid #ffffff14}
+.ad-direct .ad-quoi{flex:1;min-width:160px}
+.ad-top{counter-reset:top}
+.ad-top li{counter-increment:top;justify-content:space-between}
+.ad-top li::before{content:counter(top,decimal-leading-zero);width:28px;font-size:12px;font-weight:600;color:var(--doux)}
+.ad-top .ad-quoi{flex:1}
+.ad-point{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 4px #22c55e26}
+.ad-table-zone{overflow-x:auto;border:1px solid #ffffff14;border-radius:14px}
+.ad-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.ad-table th,.ad-table td{padding:11px 14px;text-align:left;border-bottom:1px solid #ffffff10;white-space:nowrap}
+.ad-table thead th{position:sticky;top:0;background:#16161a;font-size:12px;font-weight:600;color:var(--doux)}
+.ad-table tbody tr:hover{background:#ffffff06}
+.ad-table td:nth-child(5),.ad-table td:nth-child(6){font-variant-numeric:tabular-nums}
+
 .profil-recents{margin:0 0 40px}
 .profil-recents h2{margin:0 0 14px}
 .profil-recents .rang{padding-left:0;padding-right:0;scroll-padding-inline:0}

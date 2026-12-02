@@ -8,6 +8,7 @@ import { rateLimit } from "express-rate-limit"
 import * as db from "./src/db.js"
 import { authRouter } from "./src/auth.js"
 import { lireCookie, middlewareSession } from "./src/session.js"
+import { adminRouter } from "./src/routes/admin.js"
 import { apiRouter } from "./src/routes/api.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { pageErreur } from "./src/render.js"
@@ -153,6 +154,7 @@ const limiteurApi = rateLimit({
 
 app.use("/auth", limiteurAuth, authRouter)
 app.use("/api", limiteurApi, apiRouter)
+app.use("/admin", adminRouter)
 app.use(pagesRouter)
 
 app.use((req, res) => {

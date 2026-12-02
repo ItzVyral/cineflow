@@ -150,6 +150,25 @@ const migrations = [
     PRIMARY KEY (user_id, day, media_type)
   )
   `,
+  // Sessions de lecture (connectés ou non) pour le panneau admin. visitor = cookie anonyme.
+  `
+  CREATE TABLE watch_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    visitor TEXT NOT NULL,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    media_type TEXT NOT NULL CHECK (media_type IN ('movie', 'tv')),
+    tmdb_id INTEGER NOT NULL,
+    season INTEGER NOT NULL DEFAULT 0,
+    episode INTEGER NOT NULL DEFAULT 0,
+    seconds INTEGER NOT NULL DEFAULT 0,
+    position DOUBLE PRECISION NOT NULL DEFAULT 0,
+    duration DOUBLE PRECISION NOT NULL DEFAULT 0,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    last_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+  );
+  CREATE INDEX idx_watch_sessions_last ON watch_sessions(last_at DESC);
+  CREATE INDEX idx_watch_sessions_visitor ON watch_sessions(visitor, last_at DESC)
+  `,
 ]
 
 async function migrer() {
@@ -417,3 +436,98 @@ export async function compteurs(userId) {
 
 /** Requête brute pour les tests et la maintenance (toujours paramétrée). */
 export const requeteBrute = query
+
+// --- Sessions de lecture (panneau admin) ---------------------------------------
+
+const CONSERVATION_JOURS = 90
+let dernierNettoyage = 0
+
+/**
+ * Signal envoyé par le lecteur toutes les 15 s environ. Prolonge la session en
+ * cours (même visiteur, même épisode, activité de moins de 10 min) ou en ouvre une.
+ * Le temps ajouté est le temps écoulé depuis le signal précédent, plafonné à 30 s.
+ */
+export async function signalerActivite({ visiteur, userId = null, type, tmdbId, season = 0, episode = 0, position = 0, duration = 0 }) {
+  const id = verifierMedia(type, tmdbId)
+  if (!/^[a-f0-9]{32,64}$/.test(String(visiteur))) throw new Error("Visiteur invalide")
+  await moteur.transaction(async (tx) => {
+    const { rows } = await tx.query(`
+      SELECT id FROM watch_sessions
+      WHERE visitor = $1 AND media_type = $2 AND tmdb_id = $3 AND season = $4 AND episode = $5
+        AND last_at > clock_timestamp() - interval '10 minutes'
+      ORDER BY last_at DESC LIMIT 1
+      FOR UPDATE
+    `, [visiteur, type, id, season, episode])
+    if (rows[0]) {
+      await tx.query(`
+        UPDATE watch_sessions SET
+          seconds = seconds + LEAST(30, GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - last_at))))::int,
+          position = $2, duration = GREATEST(duration, $3), last_at = clock_timestamp(),
+          user_id = COALESCE($4, user_id)
+        WHERE id = $1
+      `, [rows[0].id, position, duration, userId])
+    } else {
+      await tx.query(`
+        INSERT INTO watch_sessions (visitor, user_id, media_type, tmdb_id, season, episode, position, duration)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `, [visiteur, userId, type, id, season, episode, position, duration])
+    }
+  })
+
+  // Ménage au plus une fois par heure : les sessions de plus de 90 jours sont supprimées.
+  if (Date.now() - dernierNettoyage > 3_600_000) {
+    dernierNettoyage = Date.now()
+    await query(`DELETE FROM watch_sessions WHERE last_at < clock_timestamp() - make_interval(days => $1)`, [CONSERVATION_JOURS]).catch(() => {})
+  }
+}
+
+const COLONNES_SESSION = `s.visitor, s.user_id, s.media_type, s.tmdb_id, s.season, s.episode, s.seconds,
+  s.position, s.duration, s.started_at, s.last_at, u.username, u.avatar`
+
+export async function resumeActivite() {
+  const { rows } = await query(`
+    SELECT
+      (SELECT COUNT(DISTINCT visitor) FROM watch_sessions WHERE last_at > now() - interval '24 hours')::int AS visiteurs24,
+      (SELECT COUNT(DISTINCT user_id) FROM watch_sessions WHERE user_id IS NOT NULL AND last_at > now() - interval '24 hours')::int AS comptes24,
+      (SELECT COUNT(DISTINCT visitor) FROM watch_sessions WHERE user_id IS NULL AND last_at > now() - interval '24 hours'
+        AND visitor NOT IN (SELECT visitor FROM watch_sessions WHERE user_id IS NOT NULL))::int AS anonymes24,
+      (SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions WHERE last_at > now() - interval '24 hours')::int AS secondes24,
+      (SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions WHERE last_at > now() - interval '7 days')::int AS secondes7,
+      (SELECT COUNT(*) FROM watch_sessions WHERE last_at > now() - interval '7 days')::int AS sessions7
+  `)
+  return rows[0]
+}
+
+/** Lectures actives (signal reçu il y a moins de 90 s), une par visiteur. */
+export async function sessionsEnCours() {
+  const { rows } = await query(`
+    SELECT DISTINCT ON (s.visitor) ${COLONNES_SESSION}
+    FROM watch_sessions s LEFT JOIN users u ON u.id = s.user_id
+    WHERE s.last_at > clock_timestamp() - interval '90 seconds'
+    ORDER BY s.visitor, s.last_at DESC
+  `)
+  return rows
+}
+
+export async function sessionsRecentes({ visiteur = null, limite = 100 } = {}) {
+  const { rows } = await query(`
+    SELECT ${COLONNES_SESSION}
+    FROM watch_sessions s LEFT JOIN users u ON u.id = s.user_id
+    WHERE ($1::text IS NULL OR s.visitor = $1)
+    ORDER BY s.last_at DESC
+    LIMIT $2
+  `, [visiteur, Math.max(1, Math.min(500, Number(limite) || 100))])
+  return rows
+}
+
+export async function titresPopulaires(jours = 7, limite = 10) {
+  const { rows } = await query(`
+    SELECT media_type, tmdb_id, SUM(seconds)::int AS secondes, COUNT(DISTINCT visitor)::int AS spectateurs
+    FROM watch_sessions
+    WHERE last_at > now() - make_interval(days => $1)
+    GROUP BY media_type, tmdb_id
+    ORDER BY secondes DESC
+    LIMIT $2
+  `, [jours, limite])
+  return rows
+}

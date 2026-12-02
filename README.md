@@ -166,6 +166,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `DISCORD_CLIENT_ID` | Client ID de l'application Discord. |
 | `DISCORD_CLIENT_SECRET` | Client Secret de l'application Discord. |
 | `DISCORD_REDIRECT_URI` | Plus nécessaire : l'URL de retour est déduite du domaine visité (`https://<domaine>/auth/discord/callback`). Seulement utilisée en secours si l'en-tête Host est invalide. |
+| `ADMIN_DISCORD_IDS` | Identifiants Discord ayant accès au panneau `/admin` (séparés par des virgules). |
 | `DISCORD_SERVER_LINK` | Invitation du serveur Discord affichée dans le pied de page (facultatif). |
 | `SESSION_SECRET` | Secret HMAC des cookies de session, obligatoire en production. |
 

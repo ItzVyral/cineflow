@@ -40,5 +40,8 @@ services:
       - key: DISCORD_REDIRECT_URI
         sync: false
       # Invitation du serveur Discord (pied de page)
+      # Accès au panneau /admin
+      - key: ADMIN_DISCORD_IDS
+        value: "1385340488894124235"
       - key: DISCORD_SERVER_LINK
         value: https://discord.gg/Yc2RT8TKFq

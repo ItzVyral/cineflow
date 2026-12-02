@@ -34,6 +34,40 @@ function lireMedia(req, res) {
   return { type, id }
 }
 
+// --- Activité de lecture (panneau admin) -------------------------------------
+// Ouvert à tous : un visiteur sans compte est identifié par son cookie anonyme.
+
+apiRouter.post("/activite/:type/:id", async (req, res) => {
+  const media = lireMedia(req, res)
+  if (!media) return
+  const entier = (v, max) => {
+    const n = Number(v ?? 0)
+    return Number.isInteger(n) && n >= 0 && n <= max ? n : null
+  }
+  const season = media.type === "tv" ? entier(req.body?.season, 1000) : 0
+  const episode = media.type === "tv" ? entier(req.body?.episode, 10000) : 0
+  const position = Number(req.body?.position)
+  const duration = Number(req.body?.duration)
+  if (season == null || episode == null || !Number.isFinite(position) || position < 0) {
+    return res.status(400).json({ erreur: "Données invalides." })
+  }
+  try {
+    await db.signalerActivite({
+      visiteur: String(req.requester ?? ""),
+      userId: req.user?.id ?? null,
+      type: media.type,
+      tmdbId: media.id,
+      season,
+      episode,
+      position: Math.min(position, 86_400),
+      duration: Number.isFinite(duration) && duration > 0 ? Math.min(duration, 86_400) : 0,
+    })
+  } catch {
+    // Statistique seulement : un échec ne doit jamais gêner la lecture.
+  }
+  res.status(204).end()
+})
+
 // --- Favoris ----------------------------------------------------------------
 
 apiRouter.post("/favoris/:type/:id", exigerConnexion, async (req, res) => {

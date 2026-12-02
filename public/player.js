@@ -97,6 +97,20 @@
     }
     ecrireProgression(tout)
 
+    // Statistique de lecture (panneau admin), connecté ou non.
+    fetch(`/api/activite/${type}/${id}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        position: positionArrondie,
+        duration: dureeArrondie,
+        season: estSerie ? saison : 0,
+        episode: estSerie ? episode : 0,
+      }),
+      keepalive,
+    }).catch(() => {})
+
     if (!connecte) return
     fetch(`/api/historique/${type}/${id}`, {
       method: "PUT",
