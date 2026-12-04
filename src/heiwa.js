@@ -500,23 +500,12 @@ export function demanderTitre({ type, tmdb, season = null, episode = null, reque
   return heiwa("/requests", { method: "POST", body: corps })
 }
 
-// Jeton « sans publicité » : la clé reste côté serveur. Un échec est mémorisé
-// quelques minutes pour ne pas marteler l'API à chaque chargement de page.
-let cacheSansPub = null
-
-export async function jetonSansPub() {
-  if (process.env.HEIWA_SANS_PUB !== "1") return null
-  if (cacheSansPub && cacheSansPub.jusqua > Date.now()) return cacheSansPub.token
-
-  try {
-    const donnees = await enCache("sans-pub", 350, () => heiwa("/key/ad-free"))
-    const token = donnees?.token ?? null
-    cacheSansPub = { token, jusqua: Date.now() + 350 * 60_000 }
-    return token
-  } catch {
-    cacheSansPub = { token: null, jusqua: Date.now() + 5 * 60_000 }
-    return null
-  }
+// « Sans publicité » pour tout le site : c'est le réglage Sans pub de la page
+// Publicités du panel HeiwaStream (domaine prouvé, site vérifié), sans code.
+// Le jeton GET /key/ad-free est prévu pour un abonné à la fois, pas pour être
+// partagé entre tous les visiteurs. HEIWA_SANS_PUB=1 n'affiche donc que le badge.
+export function sansPubActif() {
+  return process.env.HEIWA_SANS_PUB === "1"
 }
 
 // On ne filtre pas avec ?text=1 : les notes sans commentaire restent utiles

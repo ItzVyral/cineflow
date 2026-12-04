@@ -8,7 +8,7 @@ import {
   disponibilitesLot,
   episodes,
   fiche,
-  jetonSansPub,
+  sansPubActif,
   nouveautes,
   rechercherHeiwa,
   saisonTmdb,
@@ -477,7 +477,7 @@ async function donneesPanneau({
     episodes(id, affichee).catch(() => null),
     saisonTmdb(id, affichee).catch(() => null),
     dispo ?? disponibilite("tv", id, actifSaison, actifEpisode).catch(() => null),
-    sansPub === null ? jetonSansPub() : sansPub,
+    sansPub === null ? sansPubActif() : sansPub,
   ])
 
   const bloc = (donneesEpisodes?.seasons ?? []).find((element) => Number(element.season) === affichee)
