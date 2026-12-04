@@ -193,9 +193,9 @@ public/
 ├── player.js           # lecteur : messages Heiwa, panneau, reprise, demandes, modale
 ├── style.css           # design sombre, responsive
 ├── logo.svg
-└── icone.svg
-.well-known/
-└── heiwastream.txt     # vérification du domaine, servie telle quelle
+├── icone.svg
+└── .well-known/
+    └── heiwastream.txt # vérification du domaine HeiwaStream, servie telle quelle
 ```
 
 ## Routes

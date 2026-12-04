@@ -62,8 +62,10 @@ apiRouter.post("/activite/:type/:id", async (req, res) => {
       position: Math.min(position, 86_400),
       duration: Number.isFinite(duration) && duration > 0 ? Math.min(duration, 86_400) : 0,
     })
-  } catch {
-    // Statistique seulement : un échec ne doit jamais gêner la lecture.
+  } catch (erreur) {
+    // Statistique seulement : un échec ne doit jamais gêner la lecture,
+    // mais il doit rester visible dans les journaux du serveur.
+    console.warn(`[CineFlow] Activité non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
   }
   res.status(204).end()
 })
