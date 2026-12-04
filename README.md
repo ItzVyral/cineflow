@@ -34,9 +34,9 @@ personnelles.
   une demande à HeiwaStream (3 par visiteur et par jour) et affiche un message
   clair selon la réponse : demande envoyée, déjà disponible, pas encore sorti
   ou demandes fermées.
-- **Sans publicité (option)** : avec `HEIWA_SANS_PUB=1`, CineFlow demande un
-  jeton `GET /key/ad-free` (valable 6 h, mis en cache côté serveur) et affiche
-  le badge « Sans publicité » dans le panneau.
+- **Sans publicité** : se règle pour tout le site dans le panel HeiwaStream
+  (page Publicités, réglage Sans pub, une fois le domaine prouvé), sans code.
+  `HEIWA_SANS_PUB=1` affiche alors le badge « Sans publicité » dans le panneau.
 - **Comptes Discord** : connexion OAuth2 avec le seul scope `identify`. Seuls
   l'identifiant Discord, le pseudo, l'avatar, la décoration d'avatar et la
   nameplate sont enregistrés. Aucun token Discord n'est conservé. La décoration
@@ -161,7 +161,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `DATA_DIR` | Dossier de la base PGlite locale si `DATABASE_URL` est vide (défaut `data`). |
 | `HEIWA_CLE` | Clé privée de l'API HeiwaStream. Ne jamais la diffuser. |
 | `HEIWA_SITE` | Identifiant public du site (`pk_…`) utilisé par le lecteur. |
-| `HEIWA_SANS_PUB` | `1` active la demande de jeton sans publicité et le badge correspondant (défaut `0`). |
+| `HEIWA_SANS_PUB` | `1` affiche le badge « Sans publicité » (à activer avec le réglage Sans pub du panel HeiwaStream, défaut `0`). |
 | `TMDB_KEY` | Clé API TMDB v3 (recommandée : affiches, notes, liste des saisons). |
 | `DISCORD_CLIENT_ID` | Client ID de l'application Discord. |
 | `DISCORD_CLIENT_SECRET` | Client Secret de l'application Discord. |
