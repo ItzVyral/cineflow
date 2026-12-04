@@ -55,11 +55,12 @@ app.use(helmet({
 app.use(express.urlencoded({ extended: false, limit: "16kb" }))
 app.use(express.json({ limit: "16kb" }))
 
-// Fichier de vérification du domaine fourni par HeiwaStream (racine du projet).
+// Fichier de vérification du domaine fourni par HeiwaStream (public/.well-known).
+// Sur Netlify, le CDN le sert directement depuis public/ ; cette route sert en local et sur Render.
 app.get("/.well-known/heiwastream.txt", (req, res, next) => {
   // `dotfiles` est nécessaire : send ignore par défaut les chemins contenant
   // un dossier commençant par un point.
-  res.sendFile(path.join(racine, ".well-known", "heiwastream.txt"), { dotfiles: "allow" }, (erreur) => {
+  res.sendFile(path.join(racine, "public", ".well-known", "heiwastream.txt"), { dotfiles: "allow" }, (erreur) => {
     if (erreur && !res.headersSent) next()
   })
 })

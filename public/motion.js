@@ -34,9 +34,22 @@
     document.body.append(barre)
 
     let attente = false
+    // Défilement rapide : la classe « rapide » raccourcit les apparitions (CSS).
+    let dernierY = window.scrollY
+    let dernierT = performance.now()
+    let finRapide = 0
     const maj = () => {
       attente = false
       const y = window.scrollY
+      const t = performance.now()
+      const vitesse = Math.abs(y - dernierY) / Math.max(1, t - dernierT)
+      dernierY = y
+      dernierT = t
+      if (vitesse > 1.2) {
+        racine.classList.add("rapide")
+        clearTimeout(finRapide)
+        finRapide = setTimeout(() => racine.classList.remove("rapide"), 220)
+      }
       header?.classList.toggle("defile", y > 12)
       const max = document.documentElement.scrollHeight - window.innerHeight
       barre.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`
@@ -90,8 +103,9 @@
   }
 
   // --- Apparition au défilement (cascade) -------------------------------------
+  // Les affiches (.carte) n'en font plus partie : elles s'affichent sans coulisser.
   const SELECTEUR_REVELE = [
-    ".rang .carte", ".grille .carte", "main h2", ".fiche-principale",
+    "main h2", ".fiche-principale",
     ".saison-carte", ".personne", ".avis", ".vide-boite",
     ".lecteur-cadre", ".avis-cta", ".form-avis", ".zone-danger", ".onglets", ".titre-page",
     ".pl-tete", ".pl-vide", ".pied-geant",
@@ -104,19 +118,20 @@
     // Position dans le parent : sert de délai pour l'effet cascade (plafonné).
     for (const el of elements) {
       const freres = el.parentElement ? [...el.parentElement.children] : [el]
-      el.style.setProperty("--i", String(Math.min(freres.indexOf(el), 10)))
-      // Cartes d'affiche : hauteur du masque dans lequel elles glissent.
-      if (el.classList.contains("carte")) el.style.setProperty("--h", `${el.offsetHeight + 8}px`)
+      el.style.setProperty("--i", String(Math.min(freres.indexOf(el), 6)))
       el.classList.add("rv")
     }
 
     const observateur = new IntersectionObserver((entrees) => {
       for (const entree of entrees) {
-        if (!entree.isIntersecting) continue
+        // Déjà dépassé (saut d'ancre, retour arrière, défilement très rapide) : affiché sans animation.
+        const depasse = !entree.isIntersecting && entree.boundingClientRect.bottom < 0
+        if (!entree.isIntersecting && !depasse) continue
+        if (depasse) entree.target.classList.add("deja")
         entree.target.classList.add("vu")
         observateur.unobserve(entree.target)
       }
-    }, { rootMargin: "0px 40px -6% 40px", threshold: 0.01 })
+    }, { rootMargin: "0px 40px 0px 40px", threshold: 0 })
 
     for (const el of elements) observateur.observe(el)
 
@@ -126,7 +141,7 @@
         const r = el.getBoundingClientRect()
         if (r.top < window.innerHeight && r.bottom > 0) el.classList.add("vu")
       }
-    }, 1600)
+    }, 900)
   }
 
   // --- Affiches : inclinaison 3D et reflet qui suit la souris -----------------
