@@ -265,6 +265,14 @@ function compte(user, chemin) {
   </details>`
 }
 
+// Icônes affichées seulement dans la barre de navigation du bas, sur mobile.
+const iconesNav = {
+  accueil: `<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>`,
+  catalogue: `<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>`,
+  favoris: `<path d="M12 20s-7-4.3-9-8c-1.6-3 .2-7 3.8-7 2 0 3.3 1.1 4.2 2.3C11.9 6.1 13.2 5 15.2 5c3.6 0 5.4 4 3.8 7-2 3.7-7 8-7 8z"/>`,
+  liste: `<path d="M8 6h13M8 12h13M8 18h9M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>`,
+}
+
 const liensNav = [
   ["accueil", "/", "Accueil"],
   ["catalogue", "/catalogue", "Catalogue"],
@@ -307,13 +315,13 @@ function piedDePage() {
  */
 export function page({ titre, corps, actif = "", user = null, recherche = "", chemin = "/", nomPage = "", description = "", scripts = ["/app.js"] }) {
   const nav = liensNav.map(([cle, href, libelle]) => `<a class="pill${actif === cle ? " on" : ""}" href="${href}"
-    ${actif === cle ? 'aria-current="page"' : ""}>${libelle}</a>`).join("")
+    ${actif === cle ? 'aria-current="page"' : ""}><svg class="pill-icone" viewBox="0 0 24 24" aria-hidden="true">${iconesNav[cle]}</svg><span>${libelle}</span></a>`).join("")
 
   return `<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101012">
 <title>${e(titre)} · CineFlow</title>
 ${description ? `<meta name="description" content="${e(description)}">` : ""}
@@ -325,7 +333,7 @@ ${description ? `<meta name="description" content="${e(description)}">` : ""}
 </head>
 <body data-connecte="${user ? 1 : 0}" data-page="${e(nomPage)}">
 <header>
-  <a class="logo" href="/" aria-label="CineFlow, accueil"><img src="/logo.svg" alt="CineFlow"></a>
+  <a class="logo" href="/" aria-label="CineFlow, accueil"><picture><source media="(max-width:400px)" srcset="/icone.svg"><img src="/logo.svg" alt="CineFlow"></picture></a>
   <nav class="pills" aria-label="Navigation principale">${nav}</nav>
   <div class="entete-droite">
     <form class="recherche" action="/recherche" method="get" role="search">
