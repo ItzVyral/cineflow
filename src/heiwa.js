@@ -541,6 +541,7 @@ async function rafraichirExport(nom) {
           etat.index = index
           etat.etag = ligne.etag
           etat.maj = new Date(ligne.maj).getTime()
+          appliquerAjouts(nom)
         }
       } catch {
         // Copie illisible : on refait l'export.
@@ -585,6 +586,7 @@ async function rafraichirExport(nom) {
   etat.index = index
   etat.etag = reponse.headers.get("ETag")
   etat.maj = Date.now()
+  appliquerAjouts(nom)
   db.ecrireCacheHeiwa(conf.cle, JSON.stringify(compact), etat.etag).catch((erreur) => {
     console.warn(`[CineFlow] Copie de ${conf.chemin} non enregistrée : ${erreur?.message ?? erreur}`)
   })
@@ -596,6 +598,7 @@ async function rafraichirExport(nom) {
  */
 async function indexExport(nom) {
   const etat = etatsExport[nom]
+  synchroniserAjouts()
   const perime = Date.now() - etat.maj >= DOUZE_HEURES * 60_000
   if ((perime || !etat.index) && !etat.enCours && Date.now() >= etat.prochainEssai) {
     etat.enCours = rafraichirExport(nom)
@@ -614,6 +617,174 @@ export const indexCatalogue = () => indexExport("titres")
 
 /** Index des épisodes lisibles `{ series: Map(tmdb -> Map(saison -> [{episode, languages}])) }`. */
 const indexEpisodes = () => indexExport("episodes")
+
+// --- Webhook « news » ----------------------------------------------------------
+// Doc : https://heiwastream.fr/docs/api-webhooks. HeiwaStream envoie chaque film et
+// épisode ajouté (moins d'une minute après) : on l'ajoute aux index en mémoire et
+// aux nouveautés, sans aucun appel. Les ajouts des dernières 24 h sont gardés en
+// base (`webhook:ajouts:v1`) : les autres instances les relisent (une lecture en
+// base par minute au plus) et les réappliquent après chaque export.
+
+const CLE_AJOUTS = "webhook:ajouts:v1"
+const GARDER_AJOUTS_MS = 24 * 60 * 60_000
+const MAX_AJOUTS = 5000
+
+let ajouts = [] // du plus récent au plus ancien
+let versionAjouts = null
+let dernierControleAjouts = 0
+
+/** Webhook branché : HEIWA_WEBHOOK_SECRET (signature) ou HEIWA_WEBHOOK_MDP (en-tête privé). */
+export function webhookConfigure() {
+  return Boolean(process.env.HEIWA_WEBHOOK_SECRET || process.env.HEIWA_WEBHOOK_MDP)
+}
+
+function normaliserAjout(element) {
+  const type = element?.type === "tv" ? "tv" : element?.type === "movie" ? "movie" : null
+  const tmdb = Number(element?.tmdb)
+  if (!type || !Number.isSafeInteger(tmdb) || tmdb <= 0) return null
+  const season = Number(element?.season)
+  const episode = Number(element?.episode)
+  if (type === "tv" && (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode <= 0)) return null
+  const at = Date.parse(element?.at)
+  return {
+    type,
+    tmdb,
+    title: typeof element?.title === "string" ? element.title.slice(0, 300) : "",
+    ...(type === "tv" ? { season, episode } : {}),
+    languages: (Array.isArray(element?.languages) ? element.languages : []).map(String).slice(0, 10),
+    at: Number.isFinite(at) ? at : Date.now(),
+  }
+}
+
+const cleAjout = (ajout) => `${ajout.type}:${ajout.tmdb}:${ajout.season ?? ""}:${ajout.episode ?? ""}`
+
+/** Fusionne, dédoublonne (le plus récent gagne) et oublie ce qui a plus de 24 h. */
+function fusionnerAjouts(...listes) {
+  const limite = Date.now() - GARDER_AJOUTS_MS
+  const parCle = new Map()
+  for (const ajout of listes.flat()) {
+    if (!ajout || ajout.at < limite) continue
+    const cle = cleAjout(ajout)
+    const deja = parCle.get(cle)
+    if (!deja || ajout.at > deja.at) parCle.set(cle, ajout)
+  }
+  return [...parCle.values()].sort((a, b) => b.at - a.at).slice(0, MAX_AJOUTS)
+}
+
+function ajouterAuxIndex(ajout, nom) {
+  if (nom === "titres") {
+    const index = etatsExport.titres.index
+    if (!index) return
+    const cle = `${ajout.type}:${ajout.tmdb}`
+    const connu = index.get(cle)
+    if (!connu) {
+      index.set(cle, {
+        type: ajout.type,
+        tmdb: ajout.tmdb,
+        title: ajout.title,
+        year: null,
+        kind: ajout.type === "tv" ? null : "movie",
+        languages: ajout.languages,
+        quality: null,
+        rating: 0,
+        recherche: normaliserTexte(ajout.title),
+      })
+    } else if (ajout.type === "movie" && ajout.languages.length) {
+      connu.languages = ajout.languages
+    }
+    return
+  }
+
+  if (ajout.type !== "tv") return
+  const index = etatsExport.episodes.index
+  if (!index) return
+  let serie = index.series.get(ajout.tmdb)
+  if (!serie) {
+    serie = new Map()
+    index.series.set(ajout.tmdb, serie)
+  }
+  const liste = serie.get(ajout.season) ?? []
+  const existant = liste.find((element) => element.episode === ajout.episode)
+  if (existant) {
+    if (ajout.languages.length) existant.languages = ajout.languages
+  } else {
+    liste.push({ episode: ajout.episode, languages: ajout.languages })
+    liste.sort((a, b) => a.episode - b.episode)
+  }
+  serie.set(ajout.season, liste)
+}
+
+/** Réapplique les ajouts connus sur un index (après une copie en base ou un export). */
+function appliquerAjouts(nom) {
+  for (const ajout of [...ajouts].reverse()) ajouterAuxIndex(ajout, nom)
+}
+
+/** Relit les ajouts en base si une autre instance a reçu le webhook (au plus une fois par minute). */
+function synchroniserAjouts() {
+  if (!webhookConfigure() || Date.now() - dernierControleAjouts < 60_000) return
+  dernierControleAjouts = Date.now()
+  db.lireCacheHeiwa(CLE_AJOUTS)
+    .then((ligne) => {
+      if (!ligne) return
+      const version = new Date(ligne.maj).toISOString()
+      if (version === versionAjouts) return
+      versionAjouts = version
+      const lus = JSON.parse(ligne.valeur)
+      const nouveaux = fusionnerAjouts(Array.isArray(lus) ? lus.map(normaliserAjout) : [])
+      const connus = new Set(ajouts.map(cleAjout))
+      ajouts = fusionnerAjouts(nouveaux, ajouts)
+      for (const ajout of [...nouveaux].reverse()) {
+        if (connus.has(cleAjout(ajout))) continue
+        ajouterAuxIndex(ajout, "titres")
+        ajouterAuxIndex(ajout, "episodes")
+      }
+    })
+    .catch(() => {})
+}
+
+/**
+ * Traite un message du webhook (déjà authentifié). Seul `news` touche au
+ * catalogue ; `test`, `report` et `request` sont seulement notés.
+ */
+export async function recevoirWebhook(message) {
+  const evenement = message?.event
+  if (evenement !== "news") {
+    if (evenement === "test") console.log("[CineFlow] Webhook HeiwaStream : test reçu.")
+    return
+  }
+
+  const nouveaux = fusionnerAjouts((Array.isArray(message.items) ? message.items : []).map(normaliserAjout))
+  for (const ajout of [...nouveaux].reverse()) {
+    ajouterAuxIndex(ajout, "titres")
+    ajouterAuxIndex(ajout, "episodes")
+  }
+  ajouts = fusionnerAjouts(nouveaux, ajouts)
+
+  // `more` > 0 : des ajouts ne tenaient pas dans l'envoi. On redemandera /news
+  // une fois, à la prochaine visite de l'accueil.
+  if (Number(message.more) > 0) {
+    oublier("nouveautes:v1")
+    await db.perimerCacheHeiwa("nouveautes:v1").catch(() => {})
+  }
+
+  // Fusion avec ce que les autres instances ont déjà écrit, puis copie en base.
+  const ligne = await db.lireCacheHeiwa(CLE_AJOUTS).catch(() => null)
+  let enBase = []
+  try {
+    enBase = ligne ? JSON.parse(ligne.valeur).map(normaliserAjout) : []
+  } catch {
+    enBase = []
+  }
+  const connus = new Set(ajouts.map(cleAjout))
+  for (const ajout of fusionnerAjouts(enBase).reverse()) {
+    if (connus.has(cleAjout(ajout))) continue
+    ajouterAuxIndex(ajout, "titres")
+    ajouterAuxIndex(ajout, "episodes")
+  }
+  ajouts = fusionnerAjouts(ajouts, enBase)
+  await db.ecrireCacheHeiwa(CLE_AJOUTS, JSON.stringify(ajouts))
+  dernierControleAjouts = Date.now()
+}
 
 /** Ajoute le titre connu de l'index aux éléments réduits à leur identifiant. */
 async function avecTitres(elements) {
@@ -640,8 +811,8 @@ function identifiants(resultats) {
 // --- HeiwaStream -------------------------------------------------------------
 
 /**
- * Recherche dans le catalogue : d'abord dans l'index local (aucun appel), puis
- * /find seulement si l'index est absent ou ne trouve rien (titre original, alias…).
+ * Recherche dans le catalogue, uniquement dans l'index interne (export + webhook) :
+ * aucun appel HeiwaStream, jamais de /find.
  */
 export async function rechercherHeiwa(requete, { type = null } = {}) {
   const q = String(requete ?? "").trim().slice(0, 100)
@@ -649,8 +820,10 @@ export async function rechercherHeiwa(requete, { type = null } = {}) {
 
   const typeValide = estTypeMedia(type) ? type : null
   const index = await indexCatalogue().catch(() => null)
+  // Index pas encore chargé : la page affiche « recherche indisponible ».
+  if (!index) throw new ErreurHeiwa(503, "Catalogue pas encore chargé")
 
-  if (index) {
+  {
     const cherche = normaliserTexte(q)
     const mots = cherche.split(" ").filter(Boolean)
     const trouves = []
@@ -675,25 +848,25 @@ export async function rechercherHeiwa(requete, { type = null } = {}) {
       year: titre.year,
       kind: titre.kind,
     }))
-    if (results.length) return { query: q, results }
+    return { query: q, results }
   }
-
-  // L'API répond 505 quand l'espace est encodé en %20 : elle attend un « + ».
-  const titre = encodeURIComponent(q).replace(/%20/g, "+")
-  const parametres = `limit=20${typeValide ? `&type=${typeValide}` : ""}`
-  const donnees = await enCache(`find:${typeValide ?? "tous"}:${q.toLowerCase()}`, 60,
-    () => heiwa(`/find/${titre}?${parametres}`))
-
-  return { ...donnees, results: Array.isArray(donnees?.results) ? donnees.results : [] }
 }
 
-/** Nouveautés mixtes (films et épisodes) : identifiants gardés 12 h. */
+/**
+ * Nouveautés mixtes (films et épisodes) : celles reçues par le webhook d'abord,
+ * puis la dernière liste /news (identifiants gardés 12 h).
+ */
 export async function nouveautes() {
+  synchroniserAjouts()
   const donnees = await enCacheDurable("nouveautes:v1", DOUZE_HEURES, async () => {
     const brut = await heiwa("/news")
     return { results: identifiants(brut?.results) }
+  }).catch((erreur) => {
+    if (!ajouts.length) throw erreur
+    return { results: [] }
   })
-  return { results: await avecTitres(donnees?.results ?? []) }
+  const recus = ajouts.map((ajout) => ({ type: ajout.type, tmdb: ajout.tmdb, kind: null }))
+  return { results: await avecTitres([...recus, ...(donnees?.results ?? [])]) }
 }
 
 /** Classement des titres les plus regardés (`week` ou `month`). */
@@ -723,8 +896,9 @@ export const titreHeiwa = (type, id) => enCache(`titre:${type}:${id}`, DOUZE_HEU
 /**
  * Épisodes lisibles d'une saison, au format de /tv/{id}/{saison}
  * (`{ seasons: [{ season, episodes: [{ episode, languages }] }] }`), lus dans
- * l'export des épisodes. /tv n'est appelé que si l'export est indisponible, ou
- * pour une série connue dont la saison est arrivée depuis le dernier export.
+ * l'export des épisodes et les ajouts du webhook. /tv n'est appelé que si
+ * l'export est indisponible, ou, sans webhook, pour une série connue dont la
+ * saison est arrivée depuis le dernier export.
  */
 export async function episodes(id, saison) {
   const numero = Number(id)
@@ -735,6 +909,8 @@ export async function episodes(id, saison) {
   if (liste) return { tmdb: numero, seasons: [{ season: numeroSaison, episodes: liste }] }
 
   if (index) {
+    // Avec le webhook, l'index est à jour : ce qui n'y est pas n'est pas lisible.
+    if (webhookConfigure()) return { tmdb: numero, seasons: [] }
     const titres = await indexCatalogue().catch(() => null)
     const connue = serie || titres?.has(`tv:${numero}`)
     if (!connue) return { tmdb: numero, seasons: [] }
@@ -748,9 +924,10 @@ export async function saisonTmdb(id, saison) {
 }
 
 /**
- * Disponibilité d'un film ou d'un épisode, lue dans les exports. /available
- * n'est appelé (1 h de cache) que pour un titre absent du dernier export, qui
- * a pu arriver depuis.
+ * Disponibilité d'un film ou d'un épisode, lue dans les exports et les ajouts du
+ * webhook. Sans webhook, /available est appelé (1 h de cache) pour un titre
+ * absent du dernier export, qui a pu arriver depuis ; avec, jamais (sauf si
+ * l'export n'a pas pu être chargé).
  */
 export async function disponibilite(type, id, saison = null, episode = null) {
   if (!estTypeMedia(type)) throw new ErreurHeiwa(404, "Type de média invalide")
@@ -762,10 +939,12 @@ export async function disponibilite(type, id, saison = null, episode = null) {
     const trouve = (donnees?.seasons?.[0]?.episodes ?? [])
       .find((element) => Number(element.episode) === Number(episode))
     if (trouve) return { available: true, languages: trouve.languages }
+    if (webhookConfigure() && etatsExport.episodes.index) return { available: false }
   } else {
     const index = await indexCatalogue().catch(() => null)
     const titre = index?.get(`${type}:${numero}`)
     if (titre) return { available: true, languages: titre.languages, quality: titre.quality }
+    if (webhookConfigure() && index) return { available: false }
   }
 
   const suffixe = estEpisode ? `/${Number(saison)}/${Number(episode)}` : ""

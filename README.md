@@ -162,6 +162,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `HEIWA_CLE` | Clé privée de l'API HeiwaStream. Ne jamais la diffuser. |
 | `HEIWA_SITE` | Identifiant public du site (`pk_…`) utilisé par le lecteur. |
 | `HEIWA_SANS_PUB` | `1` affiche le badge « Sans publicité » (à activer avec le réglage Sans pub du panel HeiwaStream, défaut `0`). |
+| `HEIWA_WEBHOOK_SECRET` | Secret `whsec_…` du webhook (panel HeiwaStream > Webhooks) : vérifie `X-Heiwa-Signature`. Recommandé. |
+| `HEIWA_WEBHOOK_MDP` | Facultatif : mot de passe de l'en-tête privé `Authorization: Bearer …` déclaré sur l'adresse du webhook. |
 | `TMDB_KEY` | Clé API TMDB v3 (recommandée : affiches, notes, liste des saisons). |
 | `DISCORD_CLIENT_ID` | Client ID de l'application Discord. |
 | `DISCORD_CLIENT_SECRET` | Client Secret de l'application Discord. |
@@ -208,6 +210,7 @@ public/
 | `/serie/:id` | Redirige vers le dernier épisode commencé (compte connecté) ou le premier épisode disponible (`?reprise=1`). |
 | `/serie/:id/:saison` | Redirige vers le premier épisode disponible de la saison. |
 | `/serie/:id/:saison/panneau` | JSON du panneau pour la saison, l'épisode et la langue actifs (`Cache-Control: no-store`). |
+| `POST /heiwa/webhook` | Webhook HeiwaStream (nouveautés), signé `X-Heiwa-Signature` ; `404` si non configuré, `401` si la signature ne correspond pas. |
 | `/titre/:type/:id` | Ancienne adresse, redirigée en 301 vers `/film/:id` ou `/serie/:id`. |
 | `/recherche?q=…&type=tous\|movie\|tv\|anime` | Recherche HeiwaStream filtrée. |
 | `/catalogue?type=movie\|tv\|anime&page=N` | Catalogue paginé (20 pages). |
@@ -251,9 +254,14 @@ public/
   - Une copie compacte de tout cela est gardée dans la table `heiwa_cache` :
     une instance qui redémarre (Netlify, Render en veille) la relit au lieu
     de rappeler l'API.
-  - `/available` (1 h de cache, 404 compris) ne sert plus que pour un titre
-    absent du dernier export ; `/find` seulement si la recherche locale ne
-    trouve rien.
+  - Webhook `POST /heiwa/webhook` (événement `news`) : chaque film et
+    épisode ajouté entre dans l'index et dans les nouveautés en moins d'une
+    minute, sans appel. Les ajouts des dernières 24 h sont gardés dans
+    `heiwa_cache` pour les autres instances et les redémarrages.
+  - La recherche ne passe que par l'index interne : jamais de `/find`.
+  - `/available` et `/tv` ne servent plus que si l'export n'a pas pu être
+    chargé, ou, sans webhook configuré, pour un titre arrivé depuis le
+    dernier export (1 h de cache, 404 compris).
   - Après un 429 ou un 503, plus aucun appel ne part avant la fin de
     `Retry-After`.
   - Côté navigateur, la saison en cours de lecture (épisodes et langues) est
