@@ -497,21 +497,42 @@ async function donneesPanneau({
     listeActive = normaliserListeEpisodes(blocActif?.episodes, null, Number(actifSaison))
   }
 
+  // Premier épisode de la saison suivante : cible du bouton « Suivant » après le
+  // dernier épisode. Lu dans l'index en mémoire, sans appel HeiwaStream.
+  let suiteSaison = null
+  const prochaineSaison = saisons.find((element) => Number(element.saison) > Number(actifSaison))
+  if (prochaineSaison && listeActive.length) {
+    const donneesSuivantes = await episodes(id, prochaineSaison.saison).catch(() => null)
+    const blocSuivant = (donneesSuivantes?.seasons ?? [])
+      .find((element) => Number(element.season) === Number(prochaineSaison.saison))
+    const listeSuivante = normaliserListeEpisodes(blocSuivant?.episodes, null, prochaineSaison.saison)
+    if (listeSuivante.length) {
+      suiteSaison = { saison: Number(prochaineSaison.saison), episode: listeSuivante[0].episode }
+    }
+  }
+
   const index = listeActive.findIndex((element) => Number(element.episode) === Number(actifEpisode))
   let suivant = null
   if (index >= 0 && index < listeActive.length - 1) {
     suivant = { saison: Number(actifSaison), episode: listeActive[index + 1].episode }
   } else if (index === listeActive.length - 1 && listeActive.length) {
-    const prochaineSaison = saisons.find((element) => Number(element.saison) > Number(actifSaison))
-    if (prochaineSaison) {
-      const donneesSuivantes = await episodes(id, prochaineSaison.saison).catch(() => null)
-      const blocSuivant = (donneesSuivantes?.seasons ?? [])
-        .find((element) => Number(element.season) === Number(prochaineSaison.saison))
-      const listeSuivante = normaliserListeEpisodes(blocSuivant?.episodes, null, prochaineSaison.saison)
-      if (listeSuivante.length) {
-        suivant = { saison: prochaineSaison.saison, episode: listeSuivante[0].episode }
+    suivant = suiteSaison
+  }
+
+  // Toute la saison en lecture, gardée par le navigateur (localStorage) : passer à
+  // l'épisode suivant met le panneau à jour sans redemander au serveur.
+  const libellesLangues = {}
+  const saisonLocale = {
+    serie: id,
+    saison: Number(actifSaison),
+    episodes: listeActive.map((element) => {
+      for (const langueEpisode of element.langues) {
+        libellesLangues[langueEpisode.code] = [langueEpisode.libelle, langueEpisode.description]
       }
-    }
+      return [element.episode, element.langues.map((langueEpisode) => langueEpisode.code)]
+    }),
+    suite: suiteSaison,
+    langues: libellesLangues,
   }
 
   return {
@@ -524,6 +545,7 @@ async function donneesPanneau({
     suivant,
     actifSaison: Number(actifSaison),
     actifEpisode: Number(actifEpisode),
+    saisonLocale,
   }
 }
 
@@ -959,7 +981,8 @@ async function rendreLecture(req, res, next, {
 
   const panneau = estSerie
     ? `<aside class="panneau" aria-label="Épisodes et langues de la série">
-        <div class="panneau-contenu" data-panneau-contenu>${htmlPanneau(donneesLecteurPanneau, media)}</div>
+        <div class="panneau-contenu" data-panneau-contenu
+          data-saison-locale="${e(JSON.stringify(donneesLecteurPanneau.saisonLocale))}">${htmlPanneau(donneesLecteurPanneau, media)}</div>
       </aside>`
     : ""
 
@@ -1053,6 +1076,7 @@ pagesRouter.get("/serie/:id/:saison/panneau", async (req, res, next) => {
       actifSaison: donnees.actifSaison,
       actifEpisode: donnees.actifEpisode,
       langue: donnees.langue,
+      saisonLocale: donnees.saisonLocale,
     })
   } catch (erreur) {
     if (erreur?.status === 404) return res.status(404).json({ erreur: "Série introuvable." })
