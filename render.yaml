@@ -30,6 +30,9 @@ services:
         sync: false
       - key: HEIWA_SANS_PUB
         value: "0"
+      # Secret whsec_… du panel HeiwaStream > Webhooks
+      - key: HEIWA_WEBHOOK_SECRET
+        sync: false
       - key: TMDB_KEY
         sync: false
       - key: DISCORD_CLIENT_ID

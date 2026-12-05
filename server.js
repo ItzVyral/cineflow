@@ -11,6 +11,7 @@ import { lireCookie, middlewareSession } from "./src/session.js"
 import { adminRouter } from "./src/routes/admin.js"
 import { apiRouter } from "./src/routes/api.js"
 import { pagesRouter } from "./src/routes/pages.js"
+import { webhookRouter } from "./src/routes/webhook.js"
 import { pageErreur } from "./src/render.js"
 
 const racine = path.dirname(fileURLToPath(import.meta.url))
@@ -51,6 +52,10 @@ app.use(helmet({
   crossOriginResourcePolicy: false,
   referrerPolicy: { policy: "strict-origin-when-cross-origin" },
 }))
+
+// Webhook HeiwaStream : avant les analyseurs de corps (il lui faut le corps brut
+// pour la signature) et avant les cookies de session et de visiteur.
+app.use(webhookRouter)
 
 app.use(express.urlencoded({ extended: false, limit: "16kb" }))
 app.use(express.json({ limit: "16kb" }))
@@ -199,6 +204,10 @@ function avertissements() {
     ["TMDB_KEY", process.env.TMDB_KEY],
   ]) {
     if (!valeur) console.warn(`[CineFlow] ${nom} est absent du .env : certaines pages ne fonctionneront pas.`)
+  }
+
+  if (!process.env.HEIWA_WEBHOOK_SECRET && !process.env.HEIWA_WEBHOOK_MDP) {
+    console.warn("[CineFlow] Webhook HeiwaStream non configuré (HEIWA_WEBHOOK_SECRET) : les nouveautés n'arrivent qu'avec l'export, toutes les 12 h.")
   }
 
   if (!process.env.DISCORD_CLIENT_ID || !process.env.DISCORD_CLIENT_SECRET) {

@@ -463,6 +463,11 @@ export async function ecrireCacheHeiwa(cle, valeur, etag = null) {
   )
 }
 
+/** Rend une copie périmée : elle sera rechargée à la prochaine demande. */
+export async function perimerCacheHeiwa(cle) {
+  await query("UPDATE heiwa_cache SET maj = to_timestamp(0) WHERE cle = $1", [cle])
+}
+
 /** Réponse 304 : le contenu gardé reste valable, seule la date avance. */
 export async function toucherCacheHeiwa(cle) {
   await query("UPDATE heiwa_cache SET maj = now() WHERE cle = $1", [cle])
