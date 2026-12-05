@@ -5,6 +5,9 @@
 
   const ORIGINE_LECTEUR = "https://heiwastream.fr"
   const CLE_PROGRESSION = "cineflow:progression:v1"
+  const CLE_SAISONS = "cineflow:saisons:v1"
+  const DUREE_SAISON = 12 * 60 * 60 * 1000
+  const MAX_SAISONS = 30
   const INTERVALLE_SAUVEGARDE = 15_000
   const DELAI_SUITE = 5
 
@@ -32,6 +35,9 @@
   let derniereSauvegarde = 0
   let aRepris = false
   let chargementPanneau = 0
+  // Saison affichée dans le panneau (le sélecteur peut montrer une autre saison
+  // que celle en lecture).
+  let saisonPanneau = saison
   let minuteurSuite = null
   let secondesSuite = DELAI_SUITE
   let cibleSuite = null
@@ -237,7 +243,7 @@
     mettreAJourBarre()
     mettreAJourTitre()
     mettreAJourUrl()
-    chargerPanneau(saison, saison, episode, langueActive)
+    if (!panneauLocal(saison, episode)) chargerPanneau(saison, saison, episode, langueActive)
   }
 
   function appliquerLangue(code) {
@@ -286,6 +292,163 @@
     }
   }
 
+  // --- Saison en lecture gardée dans le navigateur --------------------------
+  // { "serie:saison": { t, episodes: [[numéro, [langues]]], suite, langues } }
+  // Gardée 12 h : le passage à l'épisode suivant ne redemande rien au serveur.
+
+  function lireSaisons() {
+    try {
+      const donnees = JSON.parse(localStorage.getItem(CLE_SAISONS) || "{}")
+      return donnees && typeof donnees === "object" && !Array.isArray(donnees) ? donnees : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function ecrireSaison(donnees) {
+    if (!donnees || typeof donnees !== "object" || !Array.isArray(donnees.episodes)) return
+    if (Number(donnees.serie) !== id || !Number.isInteger(Number(donnees.saison))) return
+    const tout = lireSaisons()
+    const maintenant = Date.now()
+    for (const [cle, valeur] of Object.entries(tout)) {
+      if (!(maintenant - Number(valeur?.t) < DUREE_SAISON)) delete tout[cle]
+    }
+    tout[`${id}:${Number(donnees.saison)}`] = { ...donnees, t: maintenant }
+    const entrees = Object.entries(tout)
+    if (entrees.length > MAX_SAISONS) {
+      entrees
+        .sort((a, b) => Number(b[1]?.t) - Number(a[1]?.t))
+        .slice(MAX_SAISONS)
+        .forEach(([cle]) => delete tout[cle])
+    }
+    try {
+      localStorage.setItem(CLE_SAISONS, JSON.stringify(tout))
+    } catch {
+      // Stockage plein ou désactivé : le panneau passera par le serveur.
+    }
+  }
+
+  function saisonLocale(numeroSaison) {
+    const donnees = lireSaisons()[`${id}:${numeroSaison}`]
+    if (!donnees || !Array.isArray(donnees.episodes)) return null
+    if (!(Date.now() - Number(donnees.t) < DUREE_SAISON)) return null
+    return donnees
+  }
+
+  function boutonLangue(code, libelle, description, actif) {
+    const bouton = document.createElement("button")
+    bouton.type = "button"
+    bouton.className = `langue${actif ? " on" : ""}`
+    bouton.dataset.lang = code
+    bouton.setAttribute("aria-pressed", String(actif))
+    const ajouter = (classe, texte) => {
+      const span = document.createElement("span")
+      span.className = classe
+      span.textContent = texte
+      bouton.append(span)
+    }
+    ajouter("langue-code", libelle || code.toUpperCase())
+    if (description) ajouter("langue-desc", description)
+    ajouter("langue-etat", actif ? "En lecture" : "Choisir")
+    return bouton
+  }
+
+  /**
+   * Met le panneau à jour pour un autre épisode de la saison affichée, avec la
+   * saison gardée dans localStorage. Renvoie false s'il faut passer par le serveur.
+   */
+  function panneauLocal(numeroSaison, numeroEpisode) {
+    if (!panneau || saisonPanneau !== numeroSaison) return false
+    const donnees = saisonLocale(numeroSaison)
+    if (!donnees) return false
+    const rang = donnees.episodes.findIndex((element) => Number(element?.[0]) === numeroEpisode)
+    if (rang < 0) return false
+
+    const boutons = [...panneau.querySelectorAll(".episode[data-episode]")]
+    const estActif = (bouton) => Number(bouton.dataset.saison) === numeroSaison
+      && Number(bouton.dataset.episode) === numeroEpisode
+    if (!boutons.some(estActif)) return false
+
+    for (const bouton of boutons) {
+      const actif = estActif(bouton)
+      bouton.classList.toggle("on", actif)
+      if (actif) bouton.setAttribute("aria-current", "true")
+      else bouton.removeAttribute("aria-current")
+      const badge = bouton.querySelector(".episode-actif")
+      if (actif && !badge) {
+        const span = document.createElement("span")
+        span.className = "episode-actif"
+        span.textContent = "En lecture"
+        bouton.append(span)
+      } else if (!actif && badge) {
+        badge.remove()
+      }
+    }
+
+    const code = panneau.querySelector("[data-panneau-code]")
+    if (code) code.textContent = codeEpisode(numeroSaison, numeroEpisode)
+
+    // Bouton « Suivant » : épisode suivant de la saison, sinon début de la saison suivante.
+    const apres = donnees.episodes[rang + 1]
+    const suivant = apres
+      ? { saison: numeroSaison, episode: Number(apres[0]) }
+      : (donnees.suite && Number(donnees.suite.saison) > 0 && Number(donnees.suite.episode) > 0
+        ? { saison: Number(donnees.suite.saison), episode: Number(donnees.suite.episode) }
+        : null)
+    const boutonSuivant = panneau.querySelector("[data-suivant]")
+    if (boutonSuivant) {
+      if (suivant) {
+        boutonSuivant.disabled = false
+        boutonSuivant.dataset.saison = String(suivant.saison)
+        boutonSuivant.dataset.episode = String(suivant.episode)
+        boutonSuivant.textContent = `Suivant · Saison ${suivant.saison} · E${String(suivant.episode).padStart(2, "0")} ›`
+      } else {
+        boutonSuivant.disabled = true
+        delete boutonSuivant.dataset.saison
+        delete boutonSuivant.dataset.episode
+        boutonSuivant.textContent = "Dernier épisode"
+      }
+    }
+
+    // Langues de l'épisode : la langue en cours si elle existe, sinon la première.
+    const codes = (Array.isArray(donnees.episodes[rang][1]) ? donnees.episodes[rang][1] : [])
+      .map(String)
+      .filter(Boolean)
+    const langue = codes.includes(langueActive) ? langueActive : (codes[0] ?? "")
+    const libelles = donnees.langues && typeof donnees.langues === "object" ? donnees.langues : {}
+    const listeLangues = panneau.querySelector(".langues-liste")
+    if (listeLangues) {
+      if (codes.length) {
+        listeLangues.replaceChildren(...codes.map((codeLangue) => {
+          const [libelle, description] = Array.isArray(libelles[codeLangue]) ? libelles[codeLangue] : []
+          return boutonLangue(codeLangue, libelle, description, codeLangue === langue)
+        }))
+      } else {
+        const vide = document.createElement("p")
+        vide.className = "vide panneau-vide"
+        vide.textContent = "Aucune langue annoncée pour cet épisode."
+        listeLangues.replaceChildren(vide)
+      }
+    }
+    const ongletLangues = panneau.querySelector("#onglet-langues")
+    if (ongletLangues) ongletLangues.textContent = `Langues · ${codes.length}`
+
+    if (langue && langue !== langueActive) {
+      langueActive = langue
+      if (iframe) iframe.dataset.lang = langueActive
+      mettreAJourUrl()
+    }
+    return true
+  }
+
+  if (estSerie && panneau?.dataset.saisonLocale) {
+    try {
+      ecrireSaison(JSON.parse(panneau.dataset.saisonLocale))
+    } catch {
+      // Donnée illisible : le panneau passera par le serveur.
+    }
+  }
+
   async function chargerPanneau(saisonAffichee, actifSaison, actifEpisode, langue) {
     if (!panneau || !estSerie) return
     const jeton = ++chargementPanneau
@@ -306,6 +469,8 @@
 
       const ongletActif = panneau.querySelector('[role="tab"][aria-selected="true"]')?.id
       panneau.innerHTML = donnees.html
+      saisonPanneau = Number(donnees.saison) || saisonAffichee
+      ecrireSaison(donnees.saisonLocale)
       activerOnglet(ongletActif === "onglet-langues" ? "onglet-langues" : "onglet-episodes")
 
       // L'épisode réellement en lecture peut ne pas proposer la langue choisie
