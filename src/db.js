@@ -169,6 +169,16 @@ const migrations = [
   CREATE INDEX idx_watch_sessions_last ON watch_sessions(last_at DESC);
   CREATE INDEX idx_watch_sessions_visitor ON watch_sessions(visitor, last_at DESC)
   `,
+  // Copie des réponses HeiwaStream (exports, nouveautés, catalogue) : une instance qui
+  // redémarre (Netlify, Render en veille) la relit au lieu de rappeler l'API.
+  `
+  CREATE TABLE heiwa_cache (
+    cle TEXT PRIMARY KEY,
+    valeur TEXT NOT NULL,
+    etag TEXT,
+    maj TIMESTAMPTZ NOT NULL DEFAULT now()
+  )
+  `,
 ]
 
 async function migrer() {
@@ -436,6 +446,27 @@ export async function compteurs(userId) {
 
 /** Requête brute pour les tests et la maintenance (toujours paramétrée). */
 export const requeteBrute = query
+
+// --- Cache HeiwaStream partagé entre instances ---------------------------------
+
+/** Ligne { valeur, etag, maj } ou null. */
+export async function lireCacheHeiwa(cle) {
+  const { rows } = await query("SELECT valeur, etag, maj FROM heiwa_cache WHERE cle = $1", [cle])
+  return rows[0] ?? null
+}
+
+export async function ecrireCacheHeiwa(cle, valeur, etag = null) {
+  await query(
+    `INSERT INTO heiwa_cache (cle, valeur, etag, maj) VALUES ($1, $2, $3, now())
+     ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur, etag = EXCLUDED.etag, maj = now()`,
+    [cle, valeur, etag],
+  )
+}
+
+/** Réponse 304 : le contenu gardé reste valable, seule la date avance. */
+export async function toucherCacheHeiwa(cle) {
+  await query("UPDATE heiwa_cache SET maj = now() WHERE cle = $1", [cle])
+}
 
 // --- Sessions de lecture (panneau admin) ---------------------------------------
 
