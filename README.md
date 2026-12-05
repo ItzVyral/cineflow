@@ -239,8 +239,26 @@ public/
   locale de 3 demandes par jour double celle de l'API. `POST /api/demande` est
   la seule route `/api` publique, les autres vérifient la session.
 - Appels externes : clés `HEIWA_CLE` et `TMDB_KEY` réservées au serveur, cache
-  mémoire (TMDB : 1 h) et lots de disponibilité pour respecter les limites de
-  l'API (10 requêtes/s, 300/min). Un `User-Agent` explicite est envoyé.
+  mémoire (TMDB : 1 h). Un `User-Agent` explicite est envoyé.
+- Requêtes HeiwaStream réduites au minimum :
+  - `/export/titles` et `/export/episodes` (tout le catalogue en deux appels)
+    remplacent `/available`, `/tv` et `/find` : disponibilité, langues,
+    épisodes, titres similaires et recherche sont lus en mémoire. Rafraîchis
+    toutes les 12 h avec `If-None-Match` (un 304 ne compte pas dans les
+    10 exports par heure).
+  - Catalogue (`/catalog`), nouveautés (`/news`) et classement : seuls les
+    identifiants TMDB sont gardés, 12 h ; affiches et textes viennent de TMDB.
+  - Une copie compacte de tout cela est gardée dans la table `heiwa_cache` :
+    une instance qui redémarre (Netlify, Render en veille) la relit au lieu
+    de rappeler l'API.
+  - `/available` (1 h de cache, 404 compris) ne sert plus que pour un titre
+    absent du dernier export ; `/find` seulement si la recherche locale ne
+    trouve rien.
+  - Après un 429 ou un 503, plus aucun appel ne part avant la fin de
+    `Retry-After`.
+  - Côté navigateur, la saison en cours de lecture (épisodes et langues) est
+    gardée 12 h dans `localStorage` (`cineflow:saisons:v1`) : passer à
+    l'épisode suivant met le panneau à jour sans requête.
 - OAuth2 : `state` aléatoire signé et expirant après 10 minutes, retour limité
   aux chemins internes (pas de redirection ouverte).
 - Les routes `/auth` et `/api` sont limitées en débit ; les API renvoient du

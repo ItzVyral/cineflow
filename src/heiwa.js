@@ -1,8 +1,13 @@
 import "dotenv/config"
+import * as db from "./db.js"
 import { estTypeMedia } from "./media.js"
 
 const BASE = "https://heiwastream.fr/api/v1"
 const DELAI_MAX_MS = 12_000
+const USER_AGENT = "CineFlow/1.2"
+
+/** Durée de vie des listes HeiwaStream gardées en mémoire (catalogue, nouveautés, exports). */
+const DOUZE_HEURES = 12 * 60
 
 export const IMG = "https://image.tmdb.org/t/p/"
 
@@ -25,6 +30,26 @@ export class ErreurTmdb extends Error {
   }
 }
 
+// --- Coupe-circuit ------------------------------------------------------------
+// Une requête refusée (429) compte quand même, et insister fait suspendre la clé.
+// Après un 429 (ou un 503), plus aucun appel ne part avant la fin de Retry-After :
+// les pages se rabattent sur le cache ou un état vide.
+
+let pauseJusqua = 0
+
+function secondesRetryAfter(reponse, defaut) {
+  const valeur = Number(reponse.headers.get("Retry-After"))
+  return Number.isFinite(valeur) && valeur > 0 ? valeur : defaut
+}
+
+function mettreEnPause(reponse, defautSecondes) {
+  const fin = Date.now() + secondesRetryAfter(reponse, defautSecondes) * 1000
+  if (fin > pauseJusqua) {
+    pauseJusqua = fin
+    console.warn(`[CineFlow] HeiwaStream ${reponse.status} : plus d'appel pendant ${Math.round((fin - Date.now()) / 1000)} s.`)
+  }
+}
+
 /**
  * Appelle l'API HeiwaStream. La clé ne quitte jamais le serveur.
  * `options.body` peut être un objet JSON : il est sérialisé automatiquement.
@@ -32,10 +57,11 @@ export class ErreurTmdb extends Error {
 export async function heiwa(chemin, options = {}) {
   const cle = process.env.HEIWA_CLE
   if (!cle) throw new ErreurHeiwa(503, "HEIWA_CLE est absent du .env")
+  if (Date.now() < pauseJusqua) throw new ErreurHeiwa(429, "HeiwaStream en pause (limite atteinte)")
 
   const entetes = {
     Authorization: `Bearer ${cle}`,
-    "User-Agent": "CineFlow/1.2",
+    "User-Agent": USER_AGENT,
     ...options.headers,
   }
 
@@ -51,6 +77,9 @@ export async function heiwa(chemin, options = {}) {
     headers: entetes,
     signal: options.signal ?? AbortSignal.timeout(DELAI_MAX_MS),
   })
+
+  if (reponse.status === 429) mettreEnPause(reponse, 60)
+  else if (reponse.status === 503) mettreEnPause(reponse, 30)
 
   const texte = await reponse.text()
   let donnees = null
@@ -73,13 +102,12 @@ export async function heiwa(chemin, options = {}) {
 // --- Cache mémoire ----------------------------------------------------------
 
 const memoire = new Map()
+// Chargements en cours : dix visiteurs qui ouvrent la même page en même temps
+// ne déclenchent qu'un seul appel.
+const enVol = new Map()
 
-export async function enCache(cle, minutes, charger) {
-  const garde = memoire.get(cle)
-  if (garde && garde.jusqua > Date.now()) return garde.valeur
-
-  const valeur = await charger()
-  memoire.set(cle, { valeur, jusqua: Date.now() + minutes * 60_000 })
+function garder(cle, valeur, jusqua) {
+  memoire.set(cle, { valeur, jusqua })
 
   // Évite de garder indéfiniment les clés de recherche / disponibilité.
   if (memoire.size > 1200) {
@@ -88,8 +116,66 @@ export async function enCache(cle, minutes, charger) {
       if (v.jusqua <= maintenant) memoire.delete(k)
     }
   }
+}
 
-  return valeur
+function dedoublonner(cle, charger) {
+  if (enVol.has(cle)) return enVol.get(cle)
+  const promesse = Promise.resolve()
+    .then(charger)
+    .finally(() => enVol.delete(cle))
+  enVol.set(cle, promesse)
+  return promesse
+}
+
+export async function enCache(cle, minutes, charger) {
+  const garde = memoire.get(cle)
+  if (garde && garde.jusqua > Date.now()) return garde.valeur
+
+  return dedoublonner(cle, async () => {
+    const valeur = await charger()
+    garder(cle, valeur, Date.now() + minutes * 60_000)
+    return valeur
+  })
+}
+
+/**
+ * Comme `enCache`, avec une copie en base : une instance qui redémarre relit la
+ * copie au lieu de rappeler HeiwaStream. Si l'appel échoue, la dernière copie
+ * connue (même périmée) est servie.
+ */
+async function enCacheDurable(cle, minutes, charger) {
+  const garde = memoire.get(cle)
+  if (garde && garde.jusqua > Date.now()) return garde.valeur
+
+  return dedoublonner(cle, async () => {
+    const duree = minutes * 60_000
+    const ligne = await db.lireCacheHeiwa(cle).catch(() => null)
+    let copie
+    if (ligne) {
+      try {
+        copie = JSON.parse(ligne.valeur)
+      } catch {
+        copie = undefined
+      }
+    }
+    const date = ligne ? new Date(ligne.maj).getTime() : 0
+    if (copie !== undefined && Date.now() - date < duree) {
+      garder(cle, copie, date + duree)
+      return copie
+    }
+
+    try {
+      const valeur = await charger()
+      garder(cle, valeur, Date.now() + duree)
+      db.ecrireCacheHeiwa(cle, JSON.stringify(valeur)).catch(() => {})
+      return valeur
+    } catch (erreur) {
+      if (copie === undefined) throw erreur
+      // Copie périmée : on la ressert 5 min avant de réessayer.
+      garder(cle, copie, Date.now() + 5 * 60_000)
+      return copie
+    }
+  })
 }
 
 export function oublier(cle) {
@@ -312,68 +398,392 @@ export async function fiche(type, id) {
     }
   }
 }
+// --- Index du catalogue (/export/titles et /export/episodes) ------------------
+// Doc : https://heiwastream.fr/docs/api-importer. Tout le catalogue en deux appels,
+// au lieu d'appels /available, /tv et /find titre par titre.
+// - 10 exports par heure au plus, par compte, titres et épisodes ensemble ;
+//   un 304 (If-None-Match avec l'ETag précédent) ne compte pas.
+// - On rafraîchit toutes les 12 h. Une copie compacte est gardée en base pour
+//   qu'une instance qui redémarre ne refasse pas l'export.
+
+const EXPORTS = {
+  titres: { chemin: "/export/titles", cle: "export:titres:v1", compacter: compacterTitres, lire: lireTitres },
+  episodes: { chemin: "/export/episodes", cle: "export:episodes:v1", compacter: compacterEpisodes, lire: lireEpisodes },
+}
+
+const etatsExport = {
+  titres: { index: null, etag: null, maj: 0, prochainEssai: 0, enCours: null, copieLue: false },
+  episodes: { index: null, etag: null, maj: 0, prochainEssai: 0, enCours: null, copieLue: false },
+}
+
+/** Les combinaisons de langues se répètent : on les range dans une table. */
+function tableLangues() {
+  const liste = []
+  const positions = new Map()
+  return {
+    liste,
+    indice(langues) {
+      const cle = (Array.isArray(langues) ? langues : []).map(String).join(",")
+      if (!positions.has(cle)) {
+        positions.set(cle, liste.length)
+        liste.push(cle)
+      }
+      return positions.get(cle)
+    },
+  }
+}
+
+const languesDepuis = (liste, indice) => {
+  const cle = liste[indice]
+  return cle ? cle.split(",") : []
+}
+
+function compacterTitres(donnees) {
+  const langues = tableLangues()
+  const lignes = []
+  for (const titre of Array.isArray(donnees?.results) ? donnees.results : []) {
+    const id = Number(titre?.tmdb)
+    if ((titre?.type !== "movie" && titre?.type !== "tv") || !Number.isSafeInteger(id) || id <= 0) continue
+    lignes.push([
+      titre.type,
+      id,
+      String(titre.title ?? ""),
+      Number(titre.year) || 0,
+      titre.kind ?? null,
+      langues.indice(titre.languages),
+      titre.quality ?? null,
+      Number(titre.rating) || 0,
+    ])
+  }
+  return { langues: langues.liste, lignes }
+}
+
+/** Pour la recherche locale : minuscules, sans accents ni ponctuation. */
+export function normaliserTexte(texte) {
+  return String(texte ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+}
+
+function lireTitres(compact) {
+  const map = new Map()
+  const langues = Array.isArray(compact?.langues) ? compact.langues : []
+  for (const [type, tmdb, titre, annee, kind, indice, quality, note] of compact?.lignes ?? []) {
+    map.set(`${type}:${tmdb}`, {
+      type,
+      tmdb,
+      title: titre,
+      year: annee || null,
+      kind,
+      languages: languesDepuis(langues, indice),
+      quality,
+      rating: note,
+      recherche: normaliserTexte(titre),
+    })
+  }
+  return map.size ? map : null
+}
+
+function compacterEpisodes(donnees) {
+  const langues = tableLangues()
+  const series = {}
+  for (const serie of Array.isArray(donnees?.results) ? donnees.results : []) {
+    const id = Number(serie?.tmdb)
+    if (!Number.isSafeInteger(id) || id <= 0) continue
+    const saisons = []
+    for (const saison of Array.isArray(serie?.seasons) ? serie.seasons : []) {
+      const numero = Number(saison?.season)
+      if (!Number.isInteger(numero) || numero < 0) continue
+      const liste = []
+      for (const episode of Array.isArray(saison?.episodes) ? saison.episodes : []) {
+        const n = Number(episode?.episode)
+        if (Number.isInteger(n) && n > 0) liste.push([n, langues.indice(episode.languages)])
+      }
+      if (liste.length) saisons.push([numero, liste])
+    }
+    if (saisons.length) series[id] = saisons
+  }
+  return { langues: langues.liste, series }
+}
+
+function lireEpisodes(compact) {
+  const map = new Map()
+  const langues = Array.isArray(compact?.langues) ? compact.langues : []
+  for (const [id, saisons] of Object.entries(compact?.series ?? {})) {
+    const parSaison = new Map()
+    for (const [numero, liste] of saisons) {
+      parSaison.set(Number(numero), liste.map(([n, indice]) => ({
+        episode: n,
+        languages: languesDepuis(langues, indice),
+      })))
+    }
+    map.set(Number(id), parSaison)
+  }
+  return map.size ? { series: map } : null
+}
+
+async function rafraichirExport(nom) {
+  const conf = EXPORTS[nom]
+  const etat = etatsExport[nom]
+  const duree = DOUZE_HEURES * 60_000
+
+  // 1. Copie en base (une seule lecture par instance).
+  if (!etat.copieLue) {
+    etat.copieLue = true
+    const ligne = await db.lireCacheHeiwa(conf.cle).catch(() => null)
+    if (ligne) {
+      try {
+        const index = conf.lire(JSON.parse(ligne.valeur))
+        if (index) {
+          etat.index = index
+          etat.etag = ligne.etag
+          etat.maj = new Date(ligne.maj).getTime()
+        }
+      } catch {
+        // Copie illisible : on refait l'export.
+      }
+    }
+    if (etat.index && Date.now() - etat.maj < duree) return
+  }
+
+  // 2. Export HeiwaStream, conditionnel si on a déjà une version.
+  const cle = process.env.HEIWA_CLE
+  if (!cle || Date.now() < etat.prochainEssai) return
+
+  const reponse = await fetch(BASE + conf.chemin, {
+    headers: {
+      Authorization: `Bearer ${cle}`,
+      "User-Agent": USER_AGENT,
+      "Accept-Encoding": "gzip, br",
+      ...(etat.etag && etat.index ? { "If-None-Match": etat.etag } : {}),
+    },
+    signal: AbortSignal.timeout(120_000),
+  })
+
+  if (reponse.status === 304) {
+    etat.maj = Date.now()
+    db.toucherCacheHeiwa(conf.cle).catch(() => {})
+    return
+  }
+  if (!reponse.ok) {
+    // 503 au redémarrage de HeiwaStream, 429 au-delà de 10 exports par heure.
+    etat.prochainEssai = Date.now() + secondesRetryAfter(reponse, 15 * 60) * 1000
+    console.warn(`[CineFlow] ${conf.chemin} : HeiwaStream ${reponse.status}, nouvel essai plus tard.`)
+    await reponse.body?.cancel().catch(() => {})
+    return
+  }
+
+  const compact = conf.compacter(await reponse.json())
+  const index = conf.lire(compact)
+  if (!index) {
+    etat.prochainEssai = Date.now() + 15 * 60_000
+    return
+  }
+  etat.index = index
+  etat.etag = reponse.headers.get("ETag")
+  etat.maj = Date.now()
+  db.ecrireCacheHeiwa(conf.cle, JSON.stringify(compact), etat.etag).catch((erreur) => {
+    console.warn(`[CineFlow] Copie de ${conf.chemin} non enregistrée : ${erreur?.message ?? erreur}`)
+  })
+}
+
+/**
+ * Index d'un export, ou null s'il n'a pas pu être chargé. Le premier chargement
+ * est attendu ; ensuite la version gardée est servie pendant le rafraîchissement.
+ */
+async function indexExport(nom) {
+  const etat = etatsExport[nom]
+  const perime = Date.now() - etat.maj >= DOUZE_HEURES * 60_000
+  if ((perime || !etat.index) && !etat.enCours && Date.now() >= etat.prochainEssai) {
+    etat.enCours = rafraichirExport(nom)
+      .catch((erreur) => {
+        etat.prochainEssai = Date.now() + 15 * 60_000
+        console.warn(`[CineFlow] Export ${nom} indisponible : ${erreur?.message ?? erreur}`)
+      })
+      .finally(() => { etat.enCours = null })
+  }
+  if (!etat.index && etat.enCours) await etat.enCours
+  return etat.index
+}
+
+/** Index `type:tmdb` des titres lisibles, ou null s'il n'a pas encore pu être chargé. */
+export const indexCatalogue = () => indexExport("titres")
+
+/** Index des épisodes lisibles `{ series: Map(tmdb -> Map(saison -> [{episode, languages}])) }`. */
+const indexEpisodes = () => indexExport("episodes")
+
+/** Ajoute le titre connu de l'index aux éléments réduits à leur identifiant. */
+async function avecTitres(elements) {
+  const index = await indexCatalogue().catch(() => null)
+  return elements.map((element) => {
+    const connu = index?.get(`${element.type}:${element.tmdb}`)
+    return connu
+      ? { ...element, title: connu.title, year: connu.year, kind: element.kind ?? connu.kind }
+      : element
+  })
+}
+
+/** Garde seulement `{ type, tmdb, kind }` : les images et textes viennent de TMDB. */
+function identifiants(resultats) {
+  return (Array.isArray(resultats) ? resultats : [])
+    .map((element) => ({
+      type: element?.type === "tv" ? "tv" : "movie",
+      tmdb: Number(element?.tmdb),
+      kind: element?.kind ?? null,
+    }))
+    .filter((element) => Number.isSafeInteger(element.tmdb) && element.tmdb > 0)
+}
 
 // --- HeiwaStream -------------------------------------------------------------
 
-/** Recherche dans le catalogue HeiwaStream (films, séries et animés). */
+/**
+ * Recherche dans le catalogue : d'abord dans l'index local (aucun appel), puis
+ * /find seulement si l'index est absent ou ne trouve rien (titre original, alias…).
+ */
 export async function rechercherHeiwa(requete, { type = null } = {}) {
   const q = String(requete ?? "").trim().slice(0, 100)
   if (q.length < 2) return { query: q, results: [] }
 
   const typeValide = estTypeMedia(type) ? type : null
+  const index = await indexCatalogue().catch(() => null)
+
+  if (index) {
+    const cherche = normaliserTexte(q)
+    const mots = cherche.split(" ").filter(Boolean)
+    const trouves = []
+    if (mots.length) {
+      for (const titre of index.values()) {
+        if (typeValide && titre.type !== typeValide) continue
+        const texte = titre.recherche
+        if (!mots.every((mot) => texte.includes(mot))) continue
+        const rang = texte === cherche ? 0
+          : texte.startsWith(cherche) ? 1
+            : ` ${texte}`.includes(` ${cherche}`) ? 2
+              : texte.includes(cherche) ? 3
+                : 4
+        trouves.push({ rang, titre })
+      }
+    }
+    trouves.sort((a, b) => a.rang - b.rang || b.titre.rating - a.titre.rating)
+    const results = trouves.slice(0, 20).map(({ titre }) => ({
+      type: titre.type,
+      tmdb: titre.tmdb,
+      title: titre.title,
+      year: titre.year,
+      kind: titre.kind,
+    }))
+    if (results.length) return { query: q, results }
+  }
+
   // L'API répond 505 quand l'espace est encodé en %20 : elle attend un « + ».
   const titre = encodeURIComponent(q).replace(/%20/g, "+")
   const parametres = `limit=20${typeValide ? `&type=${typeValide}` : ""}`
-
-  const donnees = await enCache(`find:${typeValide ?? "tous"}:${q.toLowerCase()}`, 5,
+  const donnees = await enCache(`find:${typeValide ?? "tous"}:${q.toLowerCase()}`, 60,
     () => heiwa(`/find/${titre}?${parametres}`))
 
   return { ...donnees, results: Array.isArray(donnees?.results) ? donnees.results : [] }
 }
 
-/** Nouveautés mixtes : films et épisodes de séries. */
-export const nouveautes = () => enCache("nouveautes", 5, () => heiwa("/news"))
+/** Nouveautés mixtes (films et épisodes) : identifiants gardés 12 h. */
+export async function nouveautes() {
+  const donnees = await enCacheDurable("nouveautes:v1", DOUZE_HEURES, async () => {
+    const brut = await heiwa("/news")
+    return { results: identifiants(brut?.results) }
+  })
+  return { results: await avecTitres(donnees?.results ?? []) }
+}
 
 /** Classement des titres les plus regardés (`week` ou `month`). */
 export function topTitres(periode = "week") {
   const periodeValide = periode === "month" ? "month" : "week"
-  return enCache(`top:${periodeValide}`, 30, () => heiwa(`/top/${periodeValide}`))
+  return enCacheDurable(`top:${periodeValide}:v1`, DOUZE_HEURES, async () => {
+    const brut = await heiwa(`/top/${periodeValide}`)
+    return { results: identifiants(brut?.results) }
+  })
 }
 
-/** Catalogue paginé : `movie`, `tv` ou `anime`. */
-export function catalogue(type = "movie", page = 1) {
+/** Catalogue paginé (`movie`, `tv` ou `anime`) : identifiants gardés 12 h. */
+export async function catalogue(type = "movie", page = 1) {
   const typeValide = type === "tv" || type === "anime" ? type : "movie"
   const numero = Math.max(1, Math.min(20, Number(page) || 1))
-  return enCache(`catalogue:${typeValide}:${numero}`, 5,
-    () => heiwa(`/catalog/${typeValide}?sort=added&page=${numero}`))
+  const donnees = await enCacheDurable(`catalogue:${typeValide}:${numero}:v1`, DOUZE_HEURES, async () => {
+    const brut = await heiwa(`/catalog/${typeValide}?sort=added&page=${numero}`)
+    return { pages: Number(brut?.pages) || 1, results: identifiants(brut?.results) }
+  })
+  return { pages: donnees?.pages ?? 1, results: await avecTitres(donnees?.results ?? []) }
 }
 
-/** Fiche brute HeiwaStream (secours de `fiche`). */
-export const titreHeiwa = (type, id) => enCache(`titre:${type}:${id}`, 60,
+/** Fiche brute HeiwaStream (secours de `fiche` quand TMDB ne répond pas). */
+export const titreHeiwa = (type, id) => enCache(`titre:${type}:${id}`, DOUZE_HEURES,
   () => heiwa(`/title/${type}/${id}`))
 
-/** Saisons et épisodes d'une série, pour une saison précise. */
-export const episodes = (id, saison) => enCache(`episodes:${id}:${saison}`, 30,
-  () => heiwa(`/tv/${id}/${saison}`))
+/**
+ * Épisodes lisibles d'une saison, au format de /tv/{id}/{saison}
+ * (`{ seasons: [{ season, episodes: [{ episode, languages }] }] }`), lus dans
+ * l'export des épisodes. /tv n'est appelé que si l'export est indisponible, ou
+ * pour une série connue dont la saison est arrivée depuis le dernier export.
+ */
+export async function episodes(id, saison) {
+  const numero = Number(id)
+  const numeroSaison = Number(saison)
+  const index = await indexEpisodes().catch(() => null)
+  const serie = index?.series.get(numero)
+  const liste = serie?.get(numeroSaison)
+  if (liste) return { tmdb: numero, seasons: [{ season: numeroSaison, episodes: liste }] }
+
+  if (index) {
+    const titres = await indexCatalogue().catch(() => null)
+    const connue = serie || titres?.has(`tv:${numero}`)
+    if (!connue) return { tmdb: numero, seasons: [] }
+  }
+  return enCache(`episodes:${numero}:${numeroSaison}`, 60, () => heiwa(`/tv/${numero}/${numeroSaison}`))
+}
 
 /** Détail TMDB d'une saison : titres, dates, durées et miniatures des épisodes. */
 export async function saisonTmdb(id, saison) {
   return tmdbSaisonBrut(Number(id), Number(saison))
 }
 
-/** Disponibilité d'un film ou d'un épisode (langues, qualité, sources). */
-export function disponibilite(type, id, saison = null, episode = null) {
+/**
+ * Disponibilité d'un film ou d'un épisode, lue dans les exports. /available
+ * n'est appelé (1 h de cache) que pour un titre absent du dernier export, qui
+ * a pu arriver depuis.
+ */
+export async function disponibilite(type, id, saison = null, episode = null) {
   if (!estTypeMedia(type)) throw new ErreurHeiwa(404, "Type de média invalide")
-  const suffixe = type === "tv" && saison && episode
-    ? `/${Number(saison)}/${Number(episode)}`
-    : ""
-  return enCache(`dispo:${type}:${id}:${saison ?? ""}:${episode ?? ""}`, 10,
-    () => heiwa(`/available/${type}/${id}${suffixe}`))
+  const numero = Number(id)
+  const estEpisode = type === "tv" && saison && episode
+
+  if (estEpisode) {
+    const donnees = await episodes(numero, saison).catch(() => null)
+    const trouve = (donnees?.seasons?.[0]?.episodes ?? [])
+      .find((element) => Number(element.episode) === Number(episode))
+    if (trouve) return { available: true, languages: trouve.languages }
+  } else {
+    const index = await indexCatalogue().catch(() => null)
+    const titre = index?.get(`${type}:${numero}`)
+    if (titre) return { available: true, languages: titre.languages, quality: titre.quality }
+  }
+
+  const suffixe = estEpisode ? `/${Number(saison)}/${Number(episode)}` : ""
+  return enCache(`dispo:${type}:${numero}:${saison ?? ""}:${episode ?? ""}`, 60, async () => {
+    try {
+      return await heiwa(`/available/${type}/${numero}${suffixe}`)
+    } catch (erreur) {
+      // Un 404 est une réponse : on la garde aussi, pour ne pas redemander à chaque visite.
+      if (erreur?.status === 404) return { available: false }
+      throw erreur
+    }
+  })
 }
 
 /**
- * Disponibilité de plusieurs titres en un seul appel (100 identifiants au plus
- * par lot). Renvoie une Map `id -> fiche de disponibilité`.
+ * Disponibilité de plusieurs titres, lue uniquement dans l'index du catalogue :
+ * jamais de /available en lot (plafonné à 100 000 titres par jour).
+ * Renvoie une Map `id -> fiche de disponibilité`.
  */
 export async function disponibilitesLot(type, ids) {
   if (!estTypeMedia(type)) throw new ErreurHeiwa(404, "Type de média invalide")
@@ -383,110 +793,11 @@ export async function disponibilitesLot(type, ids) {
     .filter((id) => Number.isSafeInteger(id) && id > 0))]
 
   const sortie = new Map()
-
-  // Réponse depuis l'index local du catalogue (/export/titles) : aucun appel en lot.
-  // Si l'index n'est pas encore prêt, on renvoie une réponse vide plutôt que de
-  // retomber sur /available en lot (plafonné à 100 000 titres par jour).
   const index = await indexCatalogue()
   for (const id of numeros) {
     const titre = index?.get(`${type}:${id}`)
-    if (titre) sortie.set(id, { ...titre, available: true })
+    if (titre) sortie.set(id, { languages: titre.languages, quality: titre.quality, available: true })
   }
-  return sortie
-}
-
-// --- Index du catalogue (/export/titles) -------------------------------------
-// Doc : https://heiwastream.fr/docs/api-importer. 10 exports par heure au plus ;
-// une réponse 304 (ETag inchangé) ne compte pas. On rafraîchit toutes les 30 min.
-
-const RAFRAICHIR_INDEX_MS = 30 * 60_000
-const etatIndex = { map: null, etag: null, prochain: 0, enCours: null }
-
-async function chargerIndex() {
-  const cle = process.env.HEIWA_CLE
-  if (!cle) return
-  const reponse = await fetch(`${BASE}/export/titles`, {
-    headers: {
-      Authorization: `Bearer ${cle}`,
-      "User-Agent": "CineFlow/1.2",
-      "Accept-Encoding": "gzip, br",
-      ...(etatIndex.etag && etatIndex.map ? { "If-None-Match": etatIndex.etag } : {}),
-    },
-    signal: AbortSignal.timeout(60_000),
-  })
-
-  if (reponse.status === 304) {
-    etatIndex.prochain = Date.now() + RAFRAICHIR_INDEX_MS
-    return
-  }
-  if (!reponse.ok) {
-    // 503 au redémarrage de HeiwaStream, 429 si trop d'exports : on attend Retry-After.
-    const attente = Number(reponse.headers.get("Retry-After"))
-    etatIndex.prochain = Date.now() + (Number.isFinite(attente) && attente > 0 ? attente * 1000 : 5 * 60_000)
-    await reponse.body?.cancel().catch(() => {})
-    return
-  }
-
-  const donnees = await reponse.json()
-  const map = new Map()
-  for (const titre of Array.isArray(donnees?.results) ? donnees.results : []) {
-    const id = Number(titre?.tmdb)
-    if ((titre?.type === "movie" || titre?.type === "tv") && Number.isSafeInteger(id) && id > 0) {
-      map.set(`${titre.type}:${id}`, { languages: titre.languages ?? [], quality: titre.quality ?? null })
-    }
-  }
-  if (map.size) {
-    etatIndex.map = map
-    etatIndex.etag = reponse.headers.get("ETag")
-  }
-  etatIndex.prochain = Date.now() + RAFRAICHIR_INDEX_MS
-}
-
-/** Index `type:tmdb` des titres lisibles, ou null s'il n'a pas encore pu être chargé. */
-export async function indexCatalogue() {
-  if (Date.now() >= etatIndex.prochain && !etatIndex.enCours) {
-    etatIndex.enCours = chargerIndex()
-      .catch(() => { etatIndex.prochain = Date.now() + 5 * 60_000 })
-      .finally(() => { etatIndex.enCours = null })
-  }
-  // Premier chargement : on l'attend (quelques secondes) ; ensuite, rafraîchissement en arrière-plan.
-  if (!etatIndex.map && etatIndex.enCours) await etatIndex.enCours
-  return etatIndex.map
-}
-
-/** Ancienne interrogation par lots de /available, gardée hors service (plafond journalier). */
-async function disponibilitesParLots(type, numeros) {
-  const sortie = new Map()
-  for (let index = 0; index < numeros.length; index += 100) {
-    const lot = numeros.slice(index, index + 100)
-    const donnees = await enCache(`dispo-lot:${type}:${lot.join(",")}`, 10,
-      () => heiwa(`/available/${type}/${lot.join(",")}`))
-
-    // La réponse de lot est un objet `{ type, results: { "<id>": {...} } }` ;
-    // on accepte aussi les tableaux et les variantes déjà rencontrées.
-    const elements = []
-    const sources = [donnees, donnees?.results, donnees?.titles, donnees?.data]
-    for (const source of sources) {
-      if (Array.isArray(source)) {
-        elements.push(...source.map((element) => [null, element]))
-        break
-      }
-      if (source && typeof source === "object") {
-        const entrees = Object.entries(source)
-          .filter(([cle, valeur]) => /^\d+$/.test(cle) && valeur && typeof valeur === "object")
-        if (entrees.length) {
-          elements.push(...entrees.map(([cle, valeur]) => [Number(cle), valeur]))
-          break
-        }
-      }
-    }
-
-    for (const [cle, element] of elements) {
-      const id = Number(element?.tmdb ?? element?.id ?? cle)
-      if (Number.isSafeInteger(id) && id > 0) sortie.set(id, element)
-    }
-  }
-
   return sortie
 }
 
@@ -509,8 +820,9 @@ export function sansPubActif() {
 }
 
 // On ne filtre pas avec ?text=1 : les notes sans commentaire restent utiles
-// pour afficher la moyenne et les étoiles.
-export const avisTitre = (type, id) => enCache(`avis:${type}:${id}`, 5,
+// pour afficher la moyenne et les étoiles. Une heure de cache : un avis publié
+// depuis CineFlow vide le cache de son titre tout de suite.
+export const avisTitre = (type, id) => enCache(`avis:${type}:${id}`, 60,
   () => heiwa(`/reviews/${type}/${id}`))
 
 export async function publierAvis(avis) {
