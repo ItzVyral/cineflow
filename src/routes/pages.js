@@ -1,7 +1,6 @@
 import express from "express"
 import * as db from "../db.js"
 import {
-  IMG,
   avisTitre,
   catalogue,
   disponibilite,
@@ -27,28 +26,24 @@ import {
   avatarAvecDecoration,
   badgesDiscord,
   banniereUrl,
-  boutonsMedia,
   carte,
-  chipsInfos,
   couleurAccent,
-  duree,
   e,
   etatVide,
+  lienDiscord,
   page,
   pageErreur,
-  pagination,
+  panneauHtml,
+  rendreAccueil,
+  rendreCatalogue,
+  rendreRecherche,
+  rendreFiche as corpsFiche,
+  rendreLecture as corpsLecture,
   tagServeur,
 } from "../render.js"
 import { effacerSession } from "../session.js"
 
 export const pagesRouter = express.Router()
-
-const FILTRES = [
-  ["tous", "Tous"],
-  ["movie", "Films"],
-  ["tv", "Séries"],
-  ["anime", "Animés"],
-]
 
 const SINGULIERS = {
   tous: "Aucun titre",
@@ -129,12 +124,16 @@ function elementsUniques(donnees, limite, exclure = new Set()) {
   return elements
 }
 
-/** Complète les résultats avec TMDB (affiches, résumé, note), sans les bloquer. */
-async function enrichir(elements) {
+/**
+ * Complète les résultats avec TMDB (affiches, résumé, note), sans les bloquer.
+ * `secoursHeiwa: false` : si TMDB ne répond pas, le titre reste tel quel au lieu
+ * d'appeler /title chez HeiwaStream (utile pour les longues rangées).
+ */
+async function enrichir(elements, { secoursHeiwa = true } = {}) {
   const resultats = await parLots(elements, async (element) => {
     if (!element) return null
     try {
-      const complete = await fiche(element.type, element.id)
+      const complete = await fiche(element.type, element.id, { secoursHeiwa })
       return { ...complete, kind: element.kind ?? complete.kind }
     } catch {
       return element
@@ -143,48 +142,11 @@ async function enrichir(elements) {
   return resultats.filter(Boolean)
 }
 
-function dateLisible(valeur) {
-  if (!valeur) return ""
-  const texte = String(valeur)
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(texte)
-    ? new Date(`${texte}T12:00:00Z`)
-    : new Date(texte)
-  if (Number.isNaN(date.getTime())) return texte
-  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })
-}
-
 function dateFr(sqlite) {
   if (!sqlite) return ""
   const date = sqlite instanceof Date ? sqlite : new Date(sqlite)
   if (Number.isNaN(date.getTime())) return ""
   return date.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })
-}
-
-async function blocContinuer(user, etats, lignes) {
-  lignes ??= await db.historiqueContinu(user.id, 12)
-  if (!lignes.length) return ""
-
-  const cartes = (await parLots(lignes, async (ligne) => {
-    let media
-    try {
-      media = await fiche(ligne.media_type, ligne.tmdb_id)
-    } catch {
-      return ""
-    }
-
-    const progression = ligne.duration > 0 ? (ligne.progress / ligne.duration) * 100 : null
-    const estSerie = ligne.media_type === "tv" && ligne.season > 0
-    return carte(media, {
-      favori: etats.favoris.has(cleMedia(ligne.media_type, ligne.tmdb_id)),
-      liste: etats.liste.has(cleMedia(ligne.media_type, ligne.tmdb_id)),
-      progression,
-      sousTitre: estSerie ? `S${String(ligne.season).padStart(2, "0")}E${String(ligne.episode).padStart(2, "0")}` : "",
-      lien: estSerie ? `/serie/${ligne.tmdb_id}/${ligne.season}/${ligne.episode}` : null,
-    })
-  })).join("")
-
-  if (!cartes) return ""
-  return `<h2>Continuer de regarder</h2><div class="rang">${cartes}</div>`
 }
 
 /** Rangée des derniers titres consultés par un compte connecté. */
@@ -206,98 +168,6 @@ async function blocRecemmentVus(user, etats, exclure = new Set()) {
 
   if (!cartes) return ""
   return `<h2>Récemment vus</h2><div class="rang">${cartes}</div>`
-}
-
-// Rempli côté navigateur pour les visiteurs non connectés (voir public/app.js).
-const blocRecentsLocaux = `<section data-recents-locaux hidden>
-  <h2>Récemment vus</h2>
-  <div class="rang"></div>
-</section>`
-
-async function blocAvis(type, id) {
-  let donnees
-  try {
-    donnees = await avisTitre(type, id)
-  } catch {
-    return `<section class="avis-section"><h2>Avis</h2><p class="vide">Les avis sont momentanément indisponibles.</p></section>`
-  }
-
-  const moyenne = donnees?.average == null ? null : Number(donnees.average)
-  const resume = donnees?.count
-    ? `<div class="avis-resume"><p class="note-moyenne">${Number.isFinite(moyenne) ? moyenne.toFixed(1) : "–"}<span>/5</span></p>
-        <p class="vide">${donnees.count} avis</p></div>`
-    : `<p class="vide">Pas encore d'avis.</p>`
-
-  const liste = (Array.isArray(donnees?.results) ? donnees.results : []).map((avis) => {
-    const note = Math.max(1, Math.min(5, Number(avis.rating) || 0))
-    const commentaire = avis.comment ? e(avis.comment) : ""
-    const texte = avis.spoiler && commentaire
-      ? `<details class="spoiler"><summary>Voir quand même (spoiler)</summary><p>${commentaire}</p></details>`
-      : commentaire
-        ? `<p>${commentaire}</p>`
-        : ""
-
-    return `<article class="avis">
-      <header><b>${e(avis.author || "Anonyme")}</b>
-      <span class="etoiles" aria-label="${note} sur 5">${"★".repeat(note)}<span class="etoiles-vides">${"☆".repeat(5 - note)}</span></span></header>
-      ${texte}
-      ${avis.date ? `<time class="avis-date" datetime="${e(avis.date)}">${e(dateLisible(avis.date))}</time>` : ""}
-    </article>`
-  }).join("")
-
-  return `<section class="avis-section"><h2>Avis</h2>${resume}${liste}</section>`
-}
-
-function formulaireAvis(type, id, user, chemin) {
-  if (!user) {
-    return `<div class="avis-cta">
-      <p>Connecte-toi pour noter ce titre et laisser un commentaire.</p>
-      <a class="discord" href="/auth/discord?retour=${encodeURIComponent(chemin)}">Se connecter avec Discord</a>
-    </div>`
-  }
-
-  const etoiles = [5, 4, 3, 2, 1].map((note) => `
-    <input type="radio" id="note-${type}-${id}-${note}" name="note" value="${note}" required>
-    <label for="note-${type}-${id}-${note}" title="${note} étoile${note > 1 ? "s" : ""}">
-      <span class="sr-only">${note} sur 5</span>★
-    </label>`).join("")
-
-  return `<form class="form-avis" data-avis="${id}" data-media="${type}">
-    <h3>Donner mon avis</h3>
-    <fieldset class="choix-note">
-      <legend>Ta note</legend>
-      <div class="etoiles-note">${etoiles}</div>
-    </fieldset>
-    <label class="champ">
-      <span>Commentaire <small>(facultatif, 2 caractères minimum)</small></span>
-      <textarea name="comment" rows="4" maxlength="1000" placeholder="Ce que tu as pensé de ce titre…"></textarea>
-    </label>
-    <label class="case">
-      <input type="checkbox" name="spoiler">
-      <span>Ce commentaire contient des spoilers</span>
-    </label>
-    <p class="form-aide">Les avis envoyés à HeiwaStream sont signés « Anonyme » : leur API ne transmet pas les pseudos Discord.</p>
-    <p class="form-msg" role="status" aria-live="polite"></p>
-    <button class="play" type="submit">Envoyer mon avis</button>
-  </form>`
-}
-
-function ongletsCatalogue(typeActif) {
-  return `<nav class="onglets" aria-label="Type de catalogue">${Object.entries(CATALOGUES).map(([cle, infos]) => `
-    <a class="onglet${cle === typeActif ? " on" : ""}" href="/catalogue?type=${cle}"
-      ${cle === typeActif ? 'aria-current="page"' : ""}>${infos.libelle}</a>`).join("")}
-  </nav>`
-}
-
-function ongletsRecherche(q, filtreActif) {
-  return `<nav class="onglets" aria-label="Filtrer par type">${FILTRES.map(([cle, libelle]) => {
-    const parametres = new URLSearchParams()
-    if (q) parametres.set("q", q)
-    parametres.set("type", cle)
-    return `<a class="onglet${cle === filtreActif ? " on" : ""}" href="/recherche?${parametres.toString()}"
-      ${cle === filtreActif ? 'aria-current="page"' : ""}>${libelle}</a>`
-  }).join("")}
-  </nav>`
 }
 
 function listeSaisons(media) {
@@ -375,32 +245,6 @@ function codeEpisode(saison, episode) {
   return `S${String(saison).padStart(2, "0")}E${String(episode).padStart(2, "0")}`
 }
 
-function dureeMinutes(minutes) {
-  const nombre = Number(minutes)
-  if (!Number.isFinite(nombre) || nombre <= 0) return ""
-  if (nombre < 60) return `${Math.round(nombre)} min`
-  return `${Math.floor(nombre / 60)} h ${String(Math.round(nombre % 60)).padStart(2, "0")}`
-}
-
-function dateCourte(valeur) {
-  if (!valeur) return ""
-  const texte = String(valeur)
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(texte)
-    ? new Date(`${texte}T12:00:00Z`)
-    : new Date(texte)
-  if (Number.isNaN(date.getTime())) return texte
-  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })
-}
-
-function initiales(nom) {
-  return String(nom ?? "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((mot) => mot[0]?.toUpperCase() ?? "")
-    .join("")
-}
-
 function sourceLecteur(type, id, saison = null, episode = null) {
   const parametres = new URLSearchParams()
   parametres.set("site", process.env.HEIWA_SITE ?? "")
@@ -450,6 +294,7 @@ function normaliserListeEpisodes(listeHeiwa, tmdbSaison, saison) {
         image: detail?.still_path ?? null,
         duree: Number(detail?.runtime) || null,
         date: detail?.air_date ?? element?.air_date ?? "",
+        resume: detail?.overview ?? "",
         langues: languesUniques(element?.languages),
       }
     })
@@ -549,203 +394,6 @@ async function donneesPanneau({
   }
 }
 
-function htmlPanneau(donnees, media) {
-  const {
-    saisons,
-    affichee,
-    liste,
-    langues,
-    langue,
-    sansPub,
-    suivant,
-    actifSaison,
-    actifEpisode,
-  } = donnees
-  const id = Number(media.id)
-
-  const optionsSaisons = saisons.map((element) => `<option value="${element.saison}"
-    ${Number(element.saison) === affichee ? "selected" : ""}>Saison ${element.saison}</option>`).join("")
-
-  const episodes = liste.map((element) => {
-    const actif = affichee === Number(actifSaison) && Number(element.episode) === Number(actifEpisode)
-    const mini = element.image
-      ? `<img loading="lazy" src="${e(`${IMG}w300${element.image}`)}" alt="" width="150" height="84">`
-      : `<span class="episode-sans-image" aria-hidden="true">E${String(element.episode).padStart(2, "0")}</span>`
-    const infos = [
-      dureeMinutes(element.duree),
-      element.langues.map((langueEpisode) => langueEpisode.libelle).join(" · "),
-      dateCourte(element.date),
-    ].filter(Boolean).join(" · ")
-
-    return `<button type="button" class="episode${actif ? " on" : ""}" data-saison="${element.saison}"
-      data-episode="${element.episode}" ${actif ? 'aria-current="true"' : ""}
-      aria-label="Épisode ${element.episode}${element.titre ? ` : ${e(element.titre)}` : ""}">
-      ${mini}
-      <span class="episode-corps">
-        <span class="episode-titre">E${String(element.episode).padStart(2, "0")} · ${e(element.titre)}</span>
-        ${infos ? `<span class="episode-meta">${e(infos)}</span>` : ""}
-      </span>
-      ${actif ? `<span class="episode-actif">En lecture</span>` : ""}
-    </button>`
-  }).join("")
-
-  const languesHtml = langues.length
-    ? langues.map((element) => {
-      const actif = element.code === langue
-      return `<button type="button" class="langue${actif ? " on" : ""}" data-lang="${e(element.code)}"
-        aria-pressed="${actif}">
-        <span class="langue-code">${e(element.libelle)}</span>
-        ${element.description ? `<span class="langue-desc">${e(element.description)}</span>` : ""}
-        <span class="langue-etat">${actif ? "En lecture" : "Choisir"}</span>
-      </button>`
-    }).join("")
-    : `<p class="vide panneau-vide">Aucune langue annoncée pour cet épisode.</p>`
-
-  const libelleSuivant = suivant
-    ? `Suivant · Saison ${suivant.saison} · E${String(suivant.episode).padStart(2, "0")} ›`
-    : "Dernier épisode"
-
-  return `<div class="panneau-entete">
-    <p class="panneau-sur-titre">En lecture</p>
-    <p class="panneau-titre">${e(media.titre)}</p>
-    <p class="panneau-sous-titre">
-      <span class="panneau-code" data-panneau-code>${e(codeEpisode(actifSaison, actifEpisode))}</span>
-      ${sansPub ? '<span class="badge-sans-pub">Sans publicité</span>' : ""}
-    </p>
-  </div>
-
-  <div class="panneau-onglets" role="tablist" aria-label="Détails de la série">
-    <button type="button" class="panneau-onglet" role="tab" id="onglet-langues"
-      aria-controls="panneau-langues" aria-selected="false" tabindex="-1">Langues · ${langues.length}</button>
-    <button type="button" class="panneau-onglet on" role="tab" id="onglet-episodes"
-      aria-controls="panneau-episodes" aria-selected="true" tabindex="0">Épisodes · ${liste.length}</button>
-  </div>
-
-  <div class="panneau-onglet-contenu" id="panneau-episodes" role="tabpanel" aria-labelledby="onglet-episodes">
-    ${saisons.length > 1 ? `<label class="panneau-saison"><span>Saison</span>
-      <select data-saison-panneau aria-label="Choisir la saison affichée">${optionsSaisons}</select></label>` : ""}
-    <div class="episodes-liste">
-      ${episodes || '<p class="vide panneau-vide">Aucun épisode disponible pour cette saison.</p>'}
-    </div>
-  </div>
-
-  <div class="panneau-onglet-contenu" id="panneau-langues" role="tabpanel" aria-labelledby="onglet-langues" hidden>
-    <div class="langues-liste">${languesHtml}</div>
-  </div>
-
-  <div class="panneau-pied">
-    <button type="button" class="suivant" data-suivant
-      ${suivant ? `data-saison="${suivant.saison}" data-episode="${suivant.episode}"` : "disabled"}>
-      ${e(libelleSuivant)}
-    </button>
-  </div>`
-}
-
-function barreLecteur(media, { estSerie, saison, episode }) {
-  return `<div class="barre-lecteur">
-    <button type="button" class="barre-retour" data-retour>‹ Retour</button>
-    <p class="barre-titre"><b data-titre-lecteur>${e(media.titre)}</b>
-      ${estSerie ? `<span class="barre-code" data-code-episode>${e(codeEpisode(saison, episode))}</span>` : ""}</p>
-    <button type="button" class="barre-copier" data-copier aria-label="Copier le lien de cette page">Copier le lien</button>
-    <span class="sr-only" data-copie-msg role="status" aria-live="polite"></span>
-  </div>`
-}
-
-function blocIndisponible({ type, id, saison, episode, estSerie, verificationImpossible = false }) {
-  if (verificationImpossible) {
-    return `<div class="indisponible">
-      <p class="indisponible-titre">Disponibilité inconnue</p>
-      <p>Impossible de vérifier la disponibilité pour le moment. Recharge la page dans un instant.</p>
-    </div>`
-  }
-
-  const libelle = estSerie ? "Demander cet épisode" : "Demander ce film"
-  return `<div class="indisponible">
-    <p class="indisponible-titre">Pas encore disponible</p>
-    <p>${estSerie ? "Cet épisode" : "Ce film"} n'est pas encore proposé par HeiwaStream. Tu peux envoyer une demande pour le voir arriver sur la plateforme.</p>
-    <form class="demande" data-demande data-type="${e(type)}" data-id="${id}"
-      ${estSerie ? `data-saison="${saison}" data-episode="${episode}"` : ""}>
-      <button class="btn-demande" type="submit">${libelle}</button>
-      <p class="form-msg" role="status" aria-live="polite"></p>
-    </form>
-    <p class="demande-note">Trois demandes par visiteur et par jour au maximum.</p>
-  </div>`
-}
-
-function boutonBandeAnnonce(cle) {
-  return cle
-    ? `<button type="button" class="btn-ligne btn-bande-annonce" data-bande-annonce="${e(cle)}">▶ Bande-annonce</button>`
-    : ""
-}
-
-function modaleBandeAnnonce(cle) {
-  if (!cle) return ""
-  return `<div class="modale" data-modale hidden>
-    <div class="modale-fond" data-fermer></div>
-    <div class="modale-boite" role="dialog" aria-modal="true" aria-labelledby="titre-bande-annonce">
-      <button type="button" class="modale-fermer" data-fermer aria-label="Fermer la bande-annonce">×</button>
-      <h2 class="sr-only" id="titre-bande-annonce">Bande-annonce</h2>
-      <div class="modale-video"><iframe data-video-bande-annonce title="Bande-annonce" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
-    </div>
-  </div>`
-}
-
-function blocCasting(casting) {
-  if (!Array.isArray(casting) || !casting.length) return ""
-  const personnes = casting.map((personne) => {
-    const photo = personne.photo
-      ? `<img loading="lazy" src="${e(`${IMG}w185${personne.photo}`)}" alt="Portrait de ${e(personne.nom)}" width="96" height="96">`
-      : `<span class="personne-sans-photo" aria-hidden="true">${e(initiales(personne.nom))}</span>`
-    return `<article class="personne">
-      <span class="personne-photo">${photo}</span>
-      <p class="personne-nom">${e(personne.nom)}</p>
-      ${personne.personnage ? `<p class="personne-role">${e(personne.personnage)}</p>` : ""}
-    </article>`
-  }).join("")
-
-  return `<h2>Casting</h2><div class="casting-rang">${personnes}</div>`
-}
-
-function blocEquipe(media, estSerie) {
-  const lignes = []
-  if (estSerie && media.createurs?.length) lignes.push(["Création", media.createurs])
-  if (media.realisateurs?.length) lignes.push(["Réalisation", media.realisateurs])
-  if (media.scenaristes?.length) lignes.push(["Scénario", media.scenaristes])
-  if (!lignes.length) return ""
-  return `<dl class="equipe">${lignes.map(([libelle, noms]) =>
-    `<div><dt>${e(libelle)}</dt><dd>${e(noms.join(", "))}</dd></div>`).join("")}</dl>`
-}
-
-function blocSaisons(media, saisonActive) {
-  const saisons = (media.saisonListe ?? []).filter((element) => Number(element.saison) > 0)
-  if (!saisons.length) return ""
-
-  const cartes = saisons.map((saison) => {
-    const active = Number(saison.saison) === Number(saisonActive)
-    const affiche = saison.poster_path
-      ? `<img loading="lazy" src="${e(`${IMG}w185${saison.poster_path}`)}" alt="Affiche de la saison ${saison.saison}" width="185" height="278">`
-      : `<span class="saison-sans-affiche" aria-hidden="true">S${saison.saison}</span>`
-    return `<a class="saison-carte${active ? " on" : ""}" href="/serie/${media.id}/${saison.saison}"
-      ${active ? 'aria-current="page"' : ""}>
-      ${affiche}
-      <span class="saison-nom">Saison ${saison.saison}</span>
-      <span class="saison-meta">${saison.episodes ? `${saison.episodes} épisode${saison.episodes > 1 ? "s" : ""}` : "Épisodes à venir"}</span>
-      ${saison.date ? `<span class="saison-meta">${e(dateCourte(saison.date))}</span>` : ""}
-    </a>`
-  }).join("")
-
-  return `<h2>Saisons</h2><div class="saisons-grille">${cartes}</div>`
-}
-
-function blocTitresSimilaires(similaires, etats) {
-  if (!similaires.length) return ""
-  const cartes = similaires.map((media) => carte(media, {
-    favori: etats.favoris.has(cleMedia(media.type, media.id)),
-    liste: etats.liste.has(cleMedia(media.type, media.id)),
-  })).join("")
-  return `<h2>Titres similaires</h2><div class="rang">${cartes}</div>`
-}
-
 async function similairesDisponibles(media) {
   const recommandations = Array.isArray(media.recommandations) ? media.recommandations : []
   if (!recommandations.length) return []
@@ -753,136 +401,122 @@ async function similairesDisponibles(media) {
     const dispos = await disponibilitesLot(media.type, recommandations.map((element) => element.id))
     return recommandations
       .filter((element) => dispos.get(Number(element.id))?.available === true)
-      .slice(0, 12)
+      .slice(0, 14)
   } catch {
     return []
   }
 }
 
-function blocInfosMedia(media, {
-  type,
-  estSerie,
-  saisonActive,
-  favori,
-  dansListe,
-  similaires,
-  etats,
-}) {
-  const annee = media.date?.slice(0, 4)
-  const note = Number(media.note)
-  const genres = (media.genres ?? []).map((genre) => `<span class="chip">${e(genre)}</span>`).join("")
-  const chips = [
-    annee,
-    estSerie
-      ? (media.saisons ? `${media.saisons} saison${media.saisons > 1 ? "s" : ""}` : "")
-      : duree(media.runtime),
-    Number.isFinite(note) && note > 0 ? `★ ${note.toFixed(1)}` : "",
-  ].filter(Boolean).map((contenu) => `<span class="chip">${e(contenu)}</span>`).join("")
+// --- Accueil ----------------------------------------------------------------
 
-  const affiche = media.poster_path
-    ? `<img src="${e(`${IMG}w342${media.poster_path}`)}" alt="Affiche de ${e(media.titre)}" width="342" height="513">`
-    : `<span class="fiche-sans-affiche">${e(media.titre)}</span>`
-
-  return `<section class="fiche" aria-labelledby="titre-fiche">
-    <div class="fiche-principale">
-      <div class="fiche-affiche">${affiche}</div>
-      <div class="fiche-texte">
-        <h1 id="titre-fiche">${e(media.titre)}</h1>
-        ${media.titreOriginal && media.titreOriginal !== media.titre
-          ? `<p class="titre-original">Titre original : ${e(media.titreOriginal)}</p>` : ""}
-        <div class="chips">${chips}${genres}</div>
-        ${media.slogan ? `<p class="slogan">« ${e(media.slogan)} »</p>` : ""}
-        <p class="resume">${e(media.overview || "Synopsis indisponible.")}</p>
-        ${boutonsMedia(type, media.id, favori, dansListe, {
-          extra: boutonBandeAnnonce(media.bandeAnnonce),
-        })}
-        ${blocEquipe(media, estSerie)}
-      </div>
-    </div>
-    ${blocCasting(media.casting)}
-    ${estSerie ? blocSaisons(media, saisonActive) : ""}
-    ${blocTitresSimilaires(similaires, etats)}
-  </section>`
+/**
+ * Titres d'une liste HeiwaStream, dédoublonnés et complétés par TMDB. Une liste
+ * indisponible donne une rangée vide, jamais une page en erreur.
+ */
+async function chargerListe(nom, charger, limite, options = {}) {
+  try {
+    return await enrichir(elementsUniques(await charger(), limite), options)
+  } catch (erreur) {
+    console.warn(`[CineFlow] ${nom} indisponible : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
+    return []
+  }
 }
 
-// --- Accueil ----------------------------------------------------------------
+/** « il reste 25 min », « il reste 1 h 05 », vide si la durée est inconnue. */
+function resteAVoir(ligne) {
+  const total = Number(ligne.duration)
+  const reste = total - Number(ligne.progress)
+  if (!(total > 0) || !(reste > 0)) return ""
+  const minutes = Math.max(1, Math.round(reste / 60))
+  return minutes < 60
+    ? `il reste ${minutes} min`
+    : `il reste ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`
+}
+
+/** Rangée « Reprendre » : titres commencés, avec l'épisode et le temps restant. */
+async function donneesReprendre(lignes) {
+  const reprises = await parLots(lignes, async (ligne) => {
+    try {
+      const media = await fiche(ligne.media_type, ligne.tmdb_id)
+      const estSerie = ligne.media_type === "tv" && ligne.season > 0
+      return {
+        media,
+        progression: ligne.duration > 0 ? (ligne.progress / ligne.duration) * 100 : null,
+        sousTitre: [estSerie ? codeEpisode(ligne.season, ligne.episode) : "", resteAVoir(ligne)]
+          .filter(Boolean).join(" · ") || "Reprendre",
+        lien: estSerie ? `/serie/${ligne.tmdb_id}/${ligne.season}/${ligne.episode}` : `/film/${ligne.tmdb_id}/regarder`,
+      }
+    } catch {
+      return null
+    }
+  })
+  return reprises.filter(Boolean)
+}
+
+/** Derniers titres consultés par un compte connecté, sans ceux déjà dans « Reprendre ». */
+async function donneesRecents(user, exclure) {
+  const lignes = (await db.listerVues(user.id, 12))
+    .filter((ligne) => !exclure.has(cleMedia(ligne.media_type, ligne.tmdb_id)))
+  const medias = await parLots(lignes, (ligne) => fiche(ligne.media_type, ligne.tmdb_id).catch(() => null))
+  return medias.filter(Boolean)
+}
+
+/**
+ * « Parce que tu as regardé X » : recommandations TMDB du dernier titre en cours
+ * (ou consulté), gardées seulement si l'index HeiwaStream les a. Aucun appel API.
+ */
+async function donneesParceQue(reprendre, recents) {
+  const source = reprendre[0]?.media ?? recents[0] ?? null
+  if (!source) return null
+  const titres = await similairesDisponibles(source)
+  return titres.length ? { source, titres } : null
+}
 
 pagesRouter.get("/", async (req, res, next) => {
   try {
-    const etats = await etatsUtilisateur(req.user)
-    let medias = []
+    const user = req.user
+    const etats = await etatsUtilisateur(user)
 
-    try {
-      const donnees = await nouveautes()
-      const dejaVus = new Set()
-      const elements = (Array.isArray(donnees?.results) ? donnees.results : [])
-        .filter((element) => {
-          const id = Number(element?.tmdb)
-          const type = element?.type === "tv" ? "tv" : "movie"
-          const cle = cleMedia(type, id)
-          if (!Number.isSafeInteger(id) || id <= 0 || dejaVus.has(cle)) return false
-          dejaVus.add(cle)
-          return true
-        })
-        .slice(0, 14)
-        .map(depuisElement)
+    // HeiwaStream : /news, /top/week et page 1 des trois catalogues, gardés 12 h
+    // (catalogues partagés avec /catalogue). Les longues rangées n'appellent pas
+    // /title si TMDB ne répond pas.
+    const sansSecours = { secoursHeiwa: false }
+    const [medias, top10, films, series, animes] = await Promise.all([
+      chargerListe("Nouveautés", nouveautes, 14),
+      chargerListe("Top 10", () => topTitres("week"), 10, sansSecours),
+      chargerListe("Rangée Films", () => catalogue("movie", 1), 16, sansSecours),
+      chargerListe("Rangée Séries", () => catalogue("tv", 1), 16, sansSecours),
+      chargerListe("Rangée Animés", () => catalogue("anime", 1), 16, sansSecours),
+    ])
 
-      medias = await enrichir(elements)
-    } catch (erreur) {
-      console.warn(`[CineFlow] Nouveautés indisponibles : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
-    }
-
-    const vedettes = medias.slice(0, 5)
-
-    const hero = vedettes.map((media, index) => {
-      const fond = media.backdrop_path ?? media.poster_path
-      const styleFond = fond ? ` style="--bg:url(${e(`${IMG}original${fond}`)})"` : ""
-      const titre = media.logo
-        ? `<img class="titre" src="${e(`${IMG}w500${media.logo}`)}" alt="${e(media.titre)}">`
-        : `<h1>${e(media.titre)}</h1>`
-
-      return `<article class="slide${index === 0 ? " on" : ""}"${styleFond}>
-        <span class="slide-flou" aria-hidden="true"></span>
-        <div class="txt"><div class="gl">${titre}</div>
-        <div class="gl"><div class="chips">${chipsInfos(media)}</div></div><div class="gl"><p>${e(media.overview)}</p></div>
-        <a class="play" href="${media.type === "tv" ? `/serie/${media.id}` : `/film/${media.id}`}">▶ Lecture</a></div></article>`
-    }).join("")
-
-    const cartes = medias.map((media) => carte(media, {
-      favori: etats.favoris.has(cleMedia(media.type, media.id)),
-      liste: etats.liste.has(cleMedia(media.type, media.id)),
-    })).join("")
-
-    const continuerLignes = req.user ? await db.historiqueContinu(req.user.id, 12) : []
-    const continuer = req.user ? await blocContinuer(req.user, etats, continuerLignes) : ""
-    const dejaEnCours = new Set(continuerLignes.map((ligne) => cleMedia(ligne.media_type, ligne.tmdb_id)))
-    const recents = req.user ? await blocRecemmentVus(req.user, etats, dejaEnCours) : ""
-    const confirmation = req.query.compte === "supprime"
-      ? `<p class="bandeau-succes" role="status">Ton compte et toutes tes données ont bien été supprimés.</p>`
-      : ""
-
-    const heros = vedettes.length
-      ? `<section class="hero">${hero}
-        <div class="dots">${vedettes.map((_, index) => `<i class="${index === 0 ? "on" : ""}" role="button" tabindex="0" aria-label="Affiche ${index + 1}"></i>`).join("")}</div></section>`
-      : ""
-
-    const nouveautesHtml = medias.length
-      ? `<h2>Nouveautés</h2><div class="rang">${cartes}</div>`
-      : `<div class="page">${etatVide({
-        titre: "Aucune nouveauté disponible",
-        texte: "Le catalogue est momentanément vide ou indisponible. Réessaie dans un instant.",
-        lien: "/catalogue",
-        libelle: "Voir le catalogue",
-      })}</div>`
+    const lignesContinuer = user ? await db.historiqueContinu(user.id, 12) : []
+    const reprendre = user ? await donneesReprendre(lignesContinuer) : []
+    const dejaEnCours = new Set(lignesContinuer.map((ligne) => cleMedia(ligne.media_type, ligne.tmdb_id)))
+    const recents = user ? await donneesRecents(user, dejaEnCours) : []
+    const parceQue = user ? await donneesParceQue(reprendre, recents) : null
 
     res.send(page({
       titre: "Accueil",
       actif: "accueil",
-      user: req.user,
+      user,
       chemin: req.originalUrl,
       nomPage: "accueil",
       description: "Les derniers films, séries et animés arrivés, à regarder en streaming.",
-      corps: `${confirmation}${heros}${nouveautesHtml}${continuer}${recents}${req.user ? "" : blocRecentsLocaux}`,
+      corps: rendreAccueil({
+        vedettes: medias.slice(0, 5),
+        nouveautes: medias,
+        top10,
+        films,
+        series,
+        animes,
+        reprendre,
+        parceQue,
+        recents,
+        recentsLocaux: !user,
+        etats,
+        discord: lienDiscord(),
+        compteSupprime: req.query.compte === "supprime",
+      }),
     }))
   } catch (erreur) {
     next(erreur)
@@ -905,11 +539,34 @@ function introuvable(req, res, message = "Ce titre n'existe pas.") {
   ))
 }
 
+/** « Reprise à 12 min 05 s (S01E03). », vide sans reprise. */
 function repriseLisible(reprise, saison, episode, estSerie) {
   if (!reprise) return ""
-  return `<p class="reprise-info">Reprise à ${Math.floor(reprise / 60)} min ${String(reprise % 60).padStart(2, "0")} s${estSerie ? ` (${codeEpisode(saison, episode)})` : ""}.</p>`
+  return `Reprise à ${Math.floor(reprise / 60)} min ${String(reprise % 60).padStart(2, "0")} s${estSerie ? ` (${codeEpisode(saison, episode)})` : ""}.`
 }
 
+/** « 25 min restantes », « 1 h 05 restantes », vide si la durée est inconnue. */
+function minutesRestantes(ligne) {
+  const total = Number(ligne?.duration)
+  const reste = total - Number(ligne?.progress)
+  if (!(total > 0) || !(reste > 0)) return ""
+  const minutes = Math.max(1, Math.round(reste / 60))
+  return minutes < 60
+    ? `${minutes} min restantes`
+    : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} restantes`
+}
+
+/** Vue enregistrée côté serveur pour les comptes connectés (les visiteurs : localStorage, voir public/app.js). */
+async function noterVue(user, type, id) {
+  if (!user) return
+  try {
+    await db.enregistrerVue(user.id, type, id)
+  } catch (erreur) {
+    console.warn(`[CineFlow] Vue non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
+  }
+}
+
+/** Page du lecteur : film (/film/:id/regarder) ou épisode (/serie/:id/:saison/:episode). */
 async function rendreLecture(req, res, next, {
   type,
   id,
@@ -925,15 +582,7 @@ async function rendreLecture(req, res, next, {
     return next(erreur)
   }
 
-  // Vue enregistrée côté serveur pour les comptes connectés. Les visiteurs
-  // utilisent localStorage (voir public/app.js).
-  if (req.user) {
-    try {
-      await db.enregistrerVue(req.user.id, type, id)
-    } catch (erreur) {
-      console.warn(`[CineFlow] Vue non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
-    }
-  }
+  await noterVue(req.user, type, id)
 
   const estSerie = type === "tv"
   const historique = req.user ? await db.progression(req.user.id, type, id) : null
@@ -944,13 +593,9 @@ async function rendreLecture(req, res, next, {
     ? Math.floor(historique.progress)
     : 0
 
-  const [dispo, avisHtml] = await Promise.all([
-    disponibilite(type, id, estSerie ? saison : null, estSerie ? episode : null).catch(() => null),
-    blocAvis(type, id),
-  ])
-
+  const dispo = await disponibilite(type, id, estSerie ? saison : null, estSerie ? episode : null).catch(() => null)
   const disponible = dispo?.available === true
-  const donneesLecteurPanneau = estSerie
+  const panneau = estSerie
     ? await donneesPanneau({
       media,
       saisonAffichee: saison,
@@ -960,87 +605,189 @@ async function rendreLecture(req, res, next, {
       dispo,
     })
     : null
-  const langue = donneesLecteurPanneau?.langue ?? ""
+  const langue = panneau?.langue ?? ""
   const source = sourceLecteur(type, id, saison, episode)
-  const sourceFinale = source.avecReprise(langue, reprise)
-
-  const iframe = disponible
-    ? `<iframe data-lecteur data-media="${e(type)}" data-id="${id}"
-        ${estSerie ? `data-season="${saison}" data-episode="${episode}" data-lang="${e(langue)}"` : ""}
-        data-reprise="${reprise}" data-src-base="${e(source.base)}" src="${e(sourceFinale)}"
-        allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
-        title="Lecteur HeiwaStream pour ${e(estSerie ? `${media.titre} ${codeEpisode(saison, episode)}` : media.titre)}"></iframe>`
-    : blocIndisponible({
-      type,
-      id,
-      saison,
-      episode,
-      estSerie,
-      verificationImpossible: !dispo,
-    })
-
-  const panneau = estSerie
-    ? `<aside class="panneau" aria-label="Épisodes et langues de la série">
-        <div class="panneau-contenu" data-panneau-contenu
-          data-saison-locale="${e(JSON.stringify(donneesLecteurPanneau.saisonLocale))}">${htmlPanneau(donneesLecteurPanneau, media)}</div>
-      </aside>`
-    : ""
-
-  const favori = req.user ? await db.estFavori(req.user.id, type, id) : false
-  const dansListe = req.user ? await db.estDansListe(req.user.id, type, id) : false
-  const etats = await etatsUtilisateur(req.user)
-  const similaires = await similairesDisponibles(media)
-
-  const fond = media.backdrop_path ? ` style="--bg:url(${e(`${IMG}original${media.backdrop_path}`)})"` : ""
-  const afficheVue = media.poster_path ? `${IMG}w342${media.poster_path}` : ""
-  const kindVue = media.kind ?? (estSerie ? "series" : "movie")
   const titrePage = estSerie ? `${media.titre} · ${codeEpisode(saison, episode)}` : media.titre
+  const episodeCourant = estSerie && panneau.affichee === Number(saison)
+    ? panneau.liste.find((element) => Number(element.episode) === Number(episode)) ?? null
+    : null
 
   res.send(page({
     titre: titrePage,
     user: req.user,
     chemin: req.originalUrl,
     nomPage: "lecture",
+    immersif: true,
     description: media.overview?.slice(0, 160),
     scripts: ["/app.js", "/player.js"],
-    corps: `<main class="lecture"${fond} data-lecture data-type="${e(type)}" data-id="${id}"
-      ${estSerie ? `data-saison="${saison}" data-episode="${episode}"` : ""}
-      data-titre="${e(media.titre)}" data-reprise-auto="${repriseAuto ? 1 : 0}"
-      data-vue-type="${e(type)}" data-vue-id="${id}"
-      data-vue-titre="${e(media.titre)}" data-vue-affiche="${e(afficheVue)}" data-vue-kind="${e(kindVue)}">
-      <section class="lecteur-zone" aria-label="Lecteur vidéo">
-        <div class="lecteur-cadre">
-          ${barreLecteur(media, { estSerie, saison, episode })}
-          <div class="lecteur-corps${estSerie ? " avec-panneau" : ""}">
-            <div class="lecteur-video">${iframe}</div>
-            ${panneau}
-          </div>
-          <div class="suite-lecture" data-suite hidden role="status" aria-live="polite">
-            <span data-suite-texte>Épisode suivant dans 5 s…</span>
-            <button type="button" class="btn-ligne" data-suite-maintenant>Lire maintenant</button>
-            <button type="button" class="btn-ligne" data-suite-annuler>Annuler</button>
-          </div>
-        </div>
-        ${repriseLisible(reprise, saison, episode, estSerie)}
-      </section>
+    corps: corpsLecture({
+      media,
+      type,
+      saison: estSerie ? saison : null,
+      episode: estSerie ? episode : null,
+      lienFiche: estSerie ? `/serie/${id}` : `/film/${id}`,
+      lecteur: disponible
+        ? { src: source.avecReprise(langue, reprise), srcBase: source.base, langue, reprise }
+        : null,
+      // Disponibilité inconnue (HeiwaStream injoignable) : pas de demande possible.
+      indisponible: disponible
+        ? null
+        : {
+          demande: dispo
+            ? {
+              type,
+              id,
+              ...(estSerie ? { saison, episode } : {}),
+              libelle: estSerie ? "Demander cet épisode" : "Demander ce film",
+            }
+            : null,
+        },
+      panneau,
+      saisonLocale: panneau?.saisonLocale ?? null,
+      repriseAuto,
+      repriseTexte: repriseLisible(reprise, saison, episode, estSerie),
+      episodeCourant,
+    }),
+  }))
+}
 
-      ${blocInfosMedia(media, {
-        type,
-        estSerie,
-        saisonActive: saison,
-        favori,
-        dansListe,
-        similaires,
-        etats,
-      })}
-      ${avisHtml}
-      ${formulaireAvis(type, id, req.user, req.originalUrl)}
-      ${modaleBandeAnnonce(media.bandeAnnonce)}
-    </main>`,
+/**
+ * Fiche d'un titre (/film/:id, /serie/:id) : bandeau, épisodes de la saison,
+ * avis, titres similaires et infos. Appels : fiche TMDB (1 h), avis (1 h),
+ * saison TMDB (séries, 1 h) ; disponibilité et épisodes lus dans l'index.
+ */
+async function rendreFiche(req, res, next, { type, id, saisonDemandee = null }) {
+  let media
+  try {
+    media = await fiche(type, id)
+  } catch (erreur) {
+    if (erreur?.status === 404) return introuvable(req, res)
+    return next(erreur)
+  }
+
+  await noterVue(req.user, type, id)
+
+  const estSerie = type === "tv"
+  const [historique, etats, avis, similaires, dispo] = await Promise.all([
+    req.user ? db.progression(req.user.id, type, id).catch(() => null) : null,
+    etatsUtilisateur(req.user),
+    avisTitre(type, id).catch(() => null),
+    similairesDisponibles(media),
+    disponibilite(type, id).catch(() => null),
+  ])
+
+  let principal = null
+  let saison = null
+  let saisons = []
+  let episodesListe = []
+  let langues = []
+  let enCours = null
+
+  if (estSerie) {
+    saisons = listeSaisons(media)
+      .map((element) => Number(element.saison))
+      .filter((n) => n > 0)
+      .sort((a, b) => a - b)
+    const commence = entierPositif(historique?.season) && entierPositif(historique?.episode) ? historique : null
+    const voulue = entierPositif(saisonDemandee) ?? entierPositif(commence?.season) ?? saisons[0] ?? 1
+    saison = saisons.includes(voulue) ? voulue : (saisons[0] ?? 1)
+
+    const [donneesEpisodes, tmdbSaison] = await Promise.all([
+      episodes(id, saison).catch(() => null),
+      saisonTmdb(id, saison).catch(() => null),
+    ])
+    const bloc = (donneesEpisodes?.seasons ?? []).find((element) => Number(element.season) === saison)
+    episodesListe = normaliserListeEpisodes(bloc?.episodes, tmdbSaison, saison)
+    langues = languesUniques(episodesListe.flatMap((element) => element.langues.map((langue) => langue.code)))
+
+    if (commence) {
+      const total = Number(commence.duration)
+      enCours = {
+        saison: Number(commence.season),
+        episode: Number(commence.episode),
+        progression: total > 0 ? (Number(commence.progress) / total) * 100 : null,
+        reste: minutesRestantes(commence),
+      }
+      principal = {
+        libelle: `Reprendre ${codeEpisode(enCours.saison, enCours.episode)}`,
+        lien: `/serie/${id}/${enCours.saison}/${enCours.episode}`,
+        progression: enCours.progression,
+      }
+    } else {
+      // Visiteur : public/app.js remplace par « Reprendre SxxExx » si le navigateur
+      // garde une progression ; /serie/:id/regarder fait la même chose côté lecteur.
+      const premier = saison === saisons[0] ? episodesListe[0] : null
+      principal = {
+        libelle: premier ? `Regarder ${codeEpisode(premier.saison, premier.episode)}` : "Regarder",
+        lien: `/serie/${id}/regarder`,
+        progression: null,
+      }
+    }
+  } else {
+    langues = languesDeDispo(dispo)
+    const total = Number(historique?.duration)
+    const position = Number(historique?.progress)
+    const commence = total > 0 && position > 10 && position / total < 0.95
+    principal = {
+      libelle: commence ? "Reprendre" : "Regarder",
+      lien: `/film/${id}/regarder`,
+      progression: commence ? (position / total) * 100 : null,
+    }
+  }
+
+  // Absent du catalogue HeiwaStream : le bouton principal devient une demande.
+  // (L'API de CineFlow demande une saison et un épisode pour une série.)
+  let demande = null
+  if (dispo?.available === false) {
+    principal = null
+    demande = estSerie
+      ? { type, id, saison: saison ?? 1, episode: 1, libelle: "Demander cette série" }
+      : { type, id, libelle: "Demander ce film" }
+  }
+  const demandeSaison = estSerie && !demande && !episodesListe.length
+    ? { type, id, saison, episode: 1, libelle: `Demander la saison ${saison}` }
+    : null
+
+  const cle = cleMedia(type, id)
+  res.send(page({
+    titre: media.titre,
+    user: req.user,
+    chemin: req.originalUrl,
+    nomPage: "fiche",
+    description: media.overview?.slice(0, 160),
+    corps: corpsFiche({
+      media,
+      type,
+      user: req.user ?? null,
+      chemin: req.originalUrl,
+      favori: etats.favoris.has(cle),
+      dansListe: etats.liste.has(cle),
+      etats,
+      principal,
+      demande,
+      demandeSaison,
+      langues,
+      saison,
+      saisons,
+      episodes: episodesListe,
+      enCours,
+      avis,
+      similaires,
+    }),
   }))
 }
 
 pagesRouter.get("/film/:id", async (req, res, next) => {
+  const id = entierPositif(req.params.id)
+  if (!id) return introuvable(req, res)
+  try {
+    await rendreFiche(req, res, next, { type: "movie", id })
+  } catch (erreur) {
+    next(erreur)
+  }
+})
+
+pagesRouter.get("/film/:id/regarder", async (req, res, next) => {
   const id = entierPositif(req.params.id)
   if (!id) return introuvable(req, res)
   try {
@@ -1071,7 +818,7 @@ pagesRouter.get("/serie/:id/:saison/panneau", async (req, res, next) => {
 
     res.set("Cache-Control", "no-store")
     return res.json({
-      html: htmlPanneau(donnees, media),
+      html: panneauHtml(donnees, media.titre),
       saison: donnees.affichee,
       actifSaison: donnees.actifSaison,
       actifEpisode: donnees.actifEpisode,
@@ -1084,57 +831,20 @@ pagesRouter.get("/serie/:id/:saison/panneau", async (req, res, next) => {
   }
 })
 
-pagesRouter.get("/serie/:id/:saison/:episode", async (req, res, next) => {
+// Bouton « Regarder » d'une série : déclaré avant /serie/:id/:saison, sinon
+// « regarder » serait lu comme un numéro de saison.
+pagesRouter.get("/serie/:id/regarder", async (req, res, next) => {
   const id = entierPositif(req.params.id)
-  const saison = entierPositif(req.params.saison)
-  const episode = entierPositif(req.params.episode)
-  if (!id || !saison || !episode) return introuvable(req, res)
-
-  try {
-    await rendreLecture(req, res, next, {
-      type: "tv",
-      id,
-      saison,
-      episode,
-      repriseAuto: req.query.reprise === "1",
-    })
-  } catch (erreur) {
-    next(erreur)
-  }
-})
-
-pagesRouter.get("/serie/:id/:saison", async (req, res, next) => {
-  const id = entierPositif(req.params.id)
-  const saison = entierPositif(req.params.saison)
-  if (!id || !saison) return introuvable(req, res)
-
-  let episode = 1
-  try {
-    const donnees = await episodes(id, saison)
-    const bloc = (donnees?.seasons ?? []).find((element) => Number(element.season) === saison)
-    const premier = (bloc?.episodes ?? []).find((element) => entierPositif(element?.episode))
-    if (premier) episode = Number(premier.episode)
-  } catch (erreur) {
-    if (erreur?.status === 404) return introuvable(req, res, "Cette saison n'existe pas.")
-  }
+  if (!id) return introuvable(req, res)
 
   const parametres = new URLSearchParams()
   if (typeof req.query.lang === "string" && req.query.lang) parametres.set("lang", req.query.lang)
   const suffixe = parametres.toString() ? `?${parametres.toString()}` : ""
-  res.redirect(302, `/serie/${id}/${saison}/${episode}${suffixe}`)
-})
-
-pagesRouter.get("/serie/:id", async (req, res, next) => {
-  const id = entierPositif(req.params.id)
-  if (!id) return introuvable(req, res)
 
   // Un compte connecté reprend directement son dernier épisode.
   if (req.user) {
     const historique = await db.progression(req.user.id, "tv", id)
     if (entierPositif(historique?.season) && entierPositif(historique?.episode)) {
-      const parametres = new URLSearchParams()
-      if (typeof req.query.lang === "string" && req.query.lang) parametres.set("lang", req.query.lang)
-      const suffixe = parametres.toString() ? `?${parametres.toString()}` : ""
       return res.redirect(302, `/serie/${id}/${historique.season}/${historique.episode}${suffixe}`)
     }
   }
@@ -1164,7 +874,59 @@ pagesRouter.get("/serie/:id", async (req, res, next) => {
 
   // `reprise=1` autorise player.js à remplacer cet épisode par le dernier
   // épisode regardé dans le navigateur (visiteur non connecté).
-  res.redirect(302, `/serie/${id}/${saison}/${episode}?reprise=1`)
+  parametres.set("reprise", "1")
+  res.redirect(302, `/serie/${id}/${saison}/${episode}?${parametres.toString()}`)
+})
+
+pagesRouter.get("/serie/:id/:saison/:episode", async (req, res, next) => {
+  const id = entierPositif(req.params.id)
+  const saison = entierPositif(req.params.saison)
+  const episode = entierPositif(req.params.episode)
+  if (!id || !saison || !episode) return introuvable(req, res)
+
+  try {
+    await rendreLecture(req, res, next, {
+      type: "tv",
+      id,
+      saison,
+      episode,
+      repriseAuto: req.query.reprise === "1",
+    })
+  } catch (erreur) {
+    next(erreur)
+  }
+})
+
+// Ancien lien d'une saison : premier épisode disponible de la saison, dans le lecteur.
+pagesRouter.get("/serie/:id/:saison", async (req, res, next) => {
+  const id = entierPositif(req.params.id)
+  const saison = entierPositif(req.params.saison)
+  if (!id || !saison) return introuvable(req, res)
+
+  let episode = 1
+  try {
+    const donnees = await episodes(id, saison)
+    const bloc = (donnees?.seasons ?? []).find((element) => Number(element.season) === saison)
+    const premier = (bloc?.episodes ?? []).find((element) => entierPositif(element?.episode))
+    if (premier) episode = Number(premier.episode)
+  } catch (erreur) {
+    if (erreur?.status === 404) return introuvable(req, res, "Cette saison n'existe pas.")
+  }
+
+  const parametres = new URLSearchParams()
+  if (typeof req.query.lang === "string" && req.query.lang) parametres.set("lang", req.query.lang)
+  const suffixe = parametres.toString() ? `?${parametres.toString()}` : ""
+  res.redirect(302, `/serie/${id}/${saison}/${episode}${suffixe}`)
+})
+
+pagesRouter.get("/serie/:id", async (req, res, next) => {
+  const id = entierPositif(req.params.id)
+  if (!id) return introuvable(req, res)
+  try {
+    await rendreFiche(req, res, next, { type: "tv", id, saisonDemandee: req.query.saison })
+  } catch (erreur) {
+    next(erreur)
+  }
 })
 
 // Ancienne adresse : conservée pour les liens déjà partagés.
@@ -1203,38 +965,35 @@ pagesRouter.get("/titre/:type/:id", (req, res) => {
 pagesRouter.get("/recherche", async (req, res, next) => {
   const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : ""
   const filtre = filtreRecherche(req.query.type)
+  const texte = (valeur) => (typeof valeur === "string" ? valeur.slice(0, 60) : "")
+  const genre = texte(req.query.genre)
+  const annee = /^\d{4}$/.test(texte(req.query.annee)) ? req.query.annee : ""
+  const tri = ["note", "recent", "titre"].includes(req.query.tri) ? req.query.tri : "pertinence"
   const etats = await etatsUtilisateur(req.user)
 
-  let medias = []
+  let tous = []
   let message = ""
-
   if (q.length >= 2) {
     try {
       const donnees = await rechercherHeiwa(q, { type: typeDepuisFiltre(filtre) })
       let resultats = donnees.results
       if (filtre === "anime") resultats = resultats.filter((element) => element?.kind === "anime")
-      medias = await enrichir(resultats.map(depuisElement).filter(Boolean))
+      tous = await enrichir(resultats.map(depuisElement).filter(Boolean))
     } catch (erreur) {
       console.warn(`[CineFlow] Recherche indisponible : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
       message = "La recherche est momentanément indisponible. Réessaie dans un instant."
     }
-  } else {
+  } else if (q) {
     message = "Écris au moins 2 caractères pour lancer une recherche."
   }
 
-  const grille = medias.length
-    ? `<div class="grille">${medias.map((media) => carte(media, {
-      favori: etats.favoris.has(cleMedia(media.type, media.id)),
-      liste: etats.liste.has(cleMedia(media.type, media.id)),
-    })).join("")}</div>`
-    : q.length >= 2 && !message
-      ? etatVide({
-        titre: "Aucun résultat disponible",
-        texte: `${SINGULIERS[filtre]} disponible chez HeiwaStream pour « ${q} ».`,
-        lien: "/catalogue",
-        libelle: "Parcourir le catalogue",
-      })
-      : ""
+  // Genre, année et tri s'appliquent aux résultats déjà chargés : aucun appel en plus.
+  const genres = [...new Set(tous.flatMap((media) => media.genres ?? []))].sort((a, b) => a.localeCompare(b, "fr"))
+  const annees = [...new Set(tous.map((media) => String(media.date ?? "").slice(0, 4)).filter(Boolean))].sort().reverse()
+  let medias = tous.filter((media) => (!genre || (media.genres ?? []).includes(genre)) && (!annee || String(media.date ?? "").startsWith(annee)))
+  if (tri === "note") medias = [...medias].sort((a, b) => (Number(b.note) || 0) - (Number(a.note) || 0))
+  if (tri === "recent") medias = [...medias].sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")))
+  if (tri === "titre") medias = [...medias].sort((a, b) => String(a.titre).localeCompare(String(b.titre), "fr"))
 
   res.send(page({
     titre: q ? `Recherche : ${q}` : "Recherche",
@@ -1242,13 +1001,12 @@ pagesRouter.get("/recherche", async (req, res, next) => {
     recherche: q,
     chemin: req.originalUrl,
     nomPage: "recherche",
-    corps: `<main class="page">
-      <h1 class="titre-page">${q ? `Résultats pour « ${e(q)} »` : "Rechercher un film, une série ou un animé"}</h1>
-      ${ongletsRecherche(q, filtre)}
-      ${medias.length ? `<p class="vide">${medias.length} résultat(s) disponible(s) chez HeiwaStream.</p>` : ""}
-      ${message ? `<p class="vide">${e(message)}</p>` : ""}
-      ${grille}
-    </main>`,
+    corps: rendreRecherche({
+      q, filtre, medias, message, etats, genres, annees, genre, annee, tri,
+      vide: q.length >= 2 && !message && !medias.length
+        ? `${SINGULIERS[filtre]} disponible chez HeiwaStream pour « ${q} »${genre || annee ? " avec ces filtres" : ""}.`
+        : "",
+    }),
   }))
 })
 
@@ -1271,22 +1029,10 @@ pagesRouter.get("/catalogue", async (req, res, next) => {
       titre: `Catalogue ${infos.libelle}`,
       actif: "catalogue",
       user: req.user,
-      recherche: "",
       chemin: req.originalUrl,
       nomPage: "catalogue",
       description: `Le catalogue de ${infos.libelle.toLowerCase()} disponible chez HeiwaStream, page par page.`,
-      corps: `<main class="page">
-        <h1 class="titre-page">Catalogue</h1>
-        ${ongletsCatalogue(type)}
-        <p class="vide">${infos.texte}</p>
-        ${medias.length
-          ? `<div class="grille">${medias.map((media) => carte(media, {
-            favori: etats.favoris.has(cleMedia(media.type, media.id)),
-            liste: etats.liste.has(cleMedia(media.type, media.id)),
-          })).join("")}</div>`
-          : etatVide({ titre: "Catalogue vide", texte: `Aucun titre sur cette page de ${infos.libelle.toLowerCase()}.`, lien: "/", libelle: "Retour à l'accueil" })}
-        ${pagination(numero, pages, type)}
-      </main>`,
+      corps: rendreCatalogue({ type, texte: infos.texte, medias, etats, numero, pages }),
     }))
   } catch (erreur) {
     next(erreur)

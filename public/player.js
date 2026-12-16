@@ -1,5 +1,6 @@
 // CineFlow — lecteur HeiwaStream, panneau série et progression locale.
-// Ce fichier n'est chargé que sur /film/:id et /serie/:id/:saison/:episode.
+// Ce fichier n'est chargé que sur /film/:id/regarder et /serie/:id/:saison/:episode.
+// La bande-annonce et les demandes de titres sont dans app.js (fiche et lecteur).
 (() => {
   "use strict"
 
@@ -41,7 +42,6 @@
   let minuteurSuite = null
   let secondesSuite = DELAI_SUITE
   let cibleSuite = null
-  let focusAvantModale = null
 
   const codeEpisode = (numeroSaison, numeroEpisode) =>
     `S${String(numeroSaison).padStart(2, "0")}E${String(numeroEpisode).padStart(2, "0")}`
@@ -280,6 +280,16 @@
 
   // --- Panneau -------------------------------------------------------------
 
+  function marquerVus() {
+    if (!panneau || !estSerie) return
+    const tout = lireProgression()
+    for (const bouton of panneau.querySelectorAll(".episode[data-episode]")) {
+      const entree = tout[cleProgression(Number(bouton.dataset.saison), Number(bouton.dataset.episode))]
+      const duree = Number(entree?.duration)
+      bouton.classList.toggle("vu", duree > 0 && Number(entree?.position) / duree >= 0.9)
+    }
+  }
+
   function activerOnglet(idOnglet) {
     if (!panneau) return
     for (const onglet of panneau.querySelectorAll('[role="tab"]')) {
@@ -432,6 +442,7 @@
     }
     const ongletLangues = panneau.querySelector("#onglet-langues")
     if (ongletLangues) ongletLangues.textContent = `Langues · ${codes.length}`
+    marquerVus()
 
     if (langue && langue !== langueActive) {
       langueActive = langue
@@ -471,6 +482,7 @@
       panneau.innerHTML = donnees.html
       saisonPanneau = Number(donnees.saison) || saisonAffichee
       ecrireSaison(donnees.saisonLocale)
+      marquerVus()
       activerOnglet(ongletActif === "onglet-langues" ? "onglet-langues" : "onglet-episodes")
 
       // L'épisode réellement en lecture peut ne pas proposer la langue choisie
@@ -555,6 +567,7 @@
 
     if (donnees.heiwa === "ended") {
       enregistrerProgression(derniereDuree || position, derniereDuree, true)
+      marquerVus()
       afficherSuite()
       return
     }
@@ -620,8 +633,15 @@
     const boutonRetour = event.target.closest("[data-retour]")
     if (boutonRetour) {
       event.preventDefault()
-      if (history.length > 1) history.back()
-      else location.assign("/")
+      // Page précédente si elle est sur le site, sinon la fiche du titre.
+      let memeSite = false
+      try {
+        memeSite = Boolean(document.referrer) && new URL(document.referrer).origin === location.origin
+      } catch {
+        memeSite = false
+      }
+      if (memeSite && history.length > 1) history.back()
+      else location.assign(racine.dataset.fiche || "/")
       return
     }
 
@@ -629,20 +649,8 @@
     if (boutonCopier) {
       event.preventDefault()
       copierLien(boutonCopier)
-      return
     }
 
-    const boutonBandeAnnonce = event.target.closest("[data-bande-annonce]")
-    if (boutonBandeAnnonce) {
-      event.preventDefault()
-      ouvrirBandeAnnonce(boutonBandeAnnonce.dataset.bandeAnnonce)
-      return
-    }
-
-    if (event.target.closest("[data-fermer]")) {
-      event.preventDefault()
-      fermerBandeAnnonce()
-    }
   })
 
   document.addEventListener("change", (event) => {
@@ -693,135 +701,26 @@
 
   async function copierLien(bouton) {
     const message = racine.querySelector("[data-copie-msg]")
-    const libelle = bouton.dataset.libelle ?? bouton.textContent
+    const texte = bouton.querySelector("span") ?? bouton
+    const libelle = bouton.dataset.libelle ?? texte.textContent
     bouton.dataset.libelle = libelle
 
     try {
       await copierTexte(location.href)
-      bouton.textContent = "Lien copié"
+      texte.textContent = "Lien copié"
       if (message) message.textContent = "Lien copié dans le presse-papiers."
     } catch {
-      bouton.textContent = "Copie impossible"
+      texte.textContent = "Copie impossible"
       if (message) message.textContent = "Impossible de copier le lien."
     }
 
     setTimeout(() => {
-      bouton.textContent = bouton.dataset.libelle
+      texte.textContent = bouton.dataset.libelle
       if (message) message.textContent = ""
     }, 2200)
   }
 
-  // --- Bande-annonce -------------------------------------------------------
-
-  const modale = racine.querySelector("[data-modale]")
-  const videoModale = modale?.querySelector("[data-video-bande-annonce]")
-
-  function ouvrirBandeAnnonce(cle) {
-    if (!modale || !videoModale || !cle) return
-    focusAvantModale = document.activeElement
-    videoModale.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(cle)}?autoplay=1&rel=0`
-    modale.hidden = false
-    document.body.classList.add("modale-ouverte")
-    modale.querySelector(".modale-fermer")?.focus()
-  }
-
-  function fermerBandeAnnonce() {
-    if (!modale || modale.hidden) return
-    modale.hidden = true
-    videoModale?.removeAttribute("src")
-    document.body.classList.remove("modale-ouverte")
-    if (focusAvantModale instanceof HTMLElement) focusAvantModale.focus()
-    focusAvantModale = null
-  }
-
-  // Tab peut sortir d'une iframe YouTube sans que le keydown remonte ici :
-  // on ramène le focus dans la modale dès qu'il atteint l'extérieur.
-  document.addEventListener("focusin", (event) => {
-    if (!modale || modale.hidden || modale.contains(event.target)) return
-    modale.querySelector(".modale-fermer")?.focus()
-  })
-
-  document.addEventListener("keydown", (event) => {
-    if (!modale || modale.hidden) return
-
-    if (event.key === "Escape") {
-      event.preventDefault()
-      fermerBandeAnnonce()
-      return
-    }
-
-    if (event.key !== "Tab") return
-    const focusables = [...modale.querySelectorAll("button, [href], iframe, [tabindex]:not([tabindex=\"-1\"])")]
-      .filter((element) => !element.disabled && element.offsetParent !== null)
-    if (!focusables.length) return
-
-    const premier = focusables[0]
-    const dernier = focusables[focusables.length - 1]
-    if (event.shiftKey && document.activeElement === premier) {
-      event.preventDefault()
-      dernier.focus()
-    } else if (!event.shiftKey && document.activeElement === dernier) {
-      event.preventDefault()
-      premier.focus()
-    }
-  })
-
-  // --- Demandes de titres --------------------------------------------------
-
-  document.addEventListener("submit", async (event) => {
-    const formulaire = event.target.closest("[data-demande]")
-    if (!formulaire) return
-    event.preventDefault()
-
-    const message = formulaire.querySelector(".form-msg")
-    const bouton = formulaire.querySelector('button[type="submit"]')
-    const corps = {
-      type: formulaire.dataset.type,
-      id: Number(formulaire.dataset.id),
-    }
-    if (corps.type === "tv") {
-      corps.season = Number(formulaire.dataset.saison)
-      corps.episode = Number(formulaire.dataset.episode)
-    }
-
-    if (bouton) bouton.disabled = true
-    if (message) {
-      message.textContent = "Envoi en cours…"
-      message.className = "form-msg"
-    }
-
-    try {
-      const reponse = await fetch("/api/demande", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(corps),
-      })
-      const donnees = await reponse.json().catch(() => null)
-
-      if (!reponse.ok) {
-        if (message) {
-          message.textContent = donnees?.erreur ?? "Impossible d'envoyer la demande pour le moment."
-          message.className = "form-msg erreur"
-        }
-        return
-      }
-
-      if (message) {
-        message.textContent = donnees?.message ?? "Demande envoyée."
-        message.className = "form-msg ok"
-      }
-      if (donnees?.recharger) setTimeout(() => location.reload(), 1200)
-    } catch {
-      if (message) {
-        message.textContent = "Impossible de joindre le serveur. Vérifie ta connexion."
-        message.className = "form-msg erreur"
-      }
-    } finally {
-      if (bouton) bouton.disabled = false
-    }
-  })
-
+  marquerVus()
   mettreAJourTitre()
   mettreAJourUrl()
 })()

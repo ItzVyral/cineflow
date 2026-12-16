@@ -33,7 +33,7 @@ body.noel::before{background:
 .noel-bouton-neige{position:relative;display:grid;place-items:center;flex:0 0 auto;width:38px;height:38px;padding:0;border-radius:50%;
   border:1px solid #ffffff1c;background:#ffffff12;color:var(--givre);cursor:pointer;
   transition:background .2s,border-color .2s,color .25s,box-shadow .3s var(--ease)}
-.noel-bouton-neige svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
+.noel-bouton-neige svg{width:18px;height:18px;
   filter:drop-shadow(0 0 6px #bfe3ffaa);transition:transform .7s var(--ease-ressort),filter .3s}
 .noel-bouton-neige::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:1.7px;border-radius:2px;background:currentColor;
   transform:rotate(-45deg) scaleX(0);transition:transform .35s var(--ease)}
@@ -65,9 +65,6 @@ body.noel::before{background:
 @keyframes noel-scintille{0%,100%{opacity:1}50%{opacity:.38}}
 @keyframes noel-allume{from{filter:brightness(.2) saturate(.2);box-shadow:none}}
 
-/* La première ligne de la page de lecture laisse la place aux ampoules. */
-.noel[data-page="lecture"] .lecture{padding-top:92px}
-
 /* --- Bonnet sur le logo ------------------------------------------------------ */
 .noel .logo{position:relative}
 .noel .logo::after{content:"";position:absolute;left:-8px;top:-12px;width:26px;height:23px;pointer-events:none;
@@ -97,13 +94,18 @@ body.noel::before{background:
       radial-gradient(circle at 94% 47%,#fff 0 1px,#fff0 2px),
       radial-gradient(circle at 73% 52%,#fff 0 .8px,#fff0 1.8px);
     animation:noel-bokeh-lent 26s ease-in-out infinite alternate}
-  .noel .hero .dots{z-index:2}
+  .noel .hero .hero-vignettes{z-index:3}
 }
 @keyframes noel-bokeh{to{transform:translate3d(-2.5%,3%,0)}}
 @keyframes noel-bokeh-lent{from{opacity:.65}to{opacity:1;transform:translate3d(2%,-2%,0) scale(1.04)}}
 
-/* Le point actif du héros se remplit en sucre d'orge. */
-.noel .dots i.on::after{background:repeating-linear-gradient(-45deg,#ff0033 0 4px,#fff3f5 4px 7px)}
+/* La vignette active du bandeau se remplit en sucre d'orge. */
+.noel .hero-vignette-barre{background:repeating-linear-gradient(-45deg,#ff0033 0 4px,#fff3f5 4px 7px)}
+
+/* Top 10 : chiffres rouge, vert sapin et or. */
+.noel .carte-top10:nth-child(3n+1) .top10-rang{--c:#ff0033}
+.noel .carte-top10:nth-child(3n+2) .top10-rang{--c:#3ee08f}
+.noel .carte-top10:nth-child(3n) .top10-rang{--c:var(--or)}
 
 /* --- Titres de section : barre sucre d'orge ---------------------------------- */
 .noel main h2::before{width:5px;background:repeating-linear-gradient(135deg,#ff0033 0 4px,#fff3f5 4px 7px);
@@ -119,11 +121,11 @@ body.noel::before{background:
 }
 
 /* --- Boutons principaux : reflet doré --------------------------------------- */
-.noel .play,.noel .btn-demande{box-shadow:var(--halo-rouge),inset 0 1px 0 #ffe3a380}
+.noel .btn-principal,.noel .play,.noel .btn-demande{box-shadow:var(--halo-rouge),inset 0 1px 0 #ffe3a380}
 
 /* --- Pied de page : carte de vœux et compte à rebours ----------------------- */
 .noel-voeux{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;
-  gap:30px 56px;margin:6px 5vw 34px;padding:clamp(30px,4vw,48px) clamp(22px,4vw,48px);
+  gap:30px 56px;margin:20px 0 0;padding:clamp(30px,4vw,48px) clamp(22px,4vw,48px);
   border:1px solid #ffffff14;border-radius:24px;box-shadow:0 40px 90px -50px #000,inset 0 1px 0 #ffffff0d;
   background:
     radial-gradient(70% 120% at 100% 0%,#ff00331c,transparent 60%),
@@ -186,20 +188,12 @@ body.noel::before{background:
   background-size:.5em .15em,100% 100%;background-repeat:repeat-x,no-repeat;background-position:0 0,0 0}
 .noel .pied-geant span+span{background-image:var(--neige-chapeau),linear-gradient(180deg,#ff0033 5%,#ff003314 96%)}
 
-/* --- Pages d'erreur : neige sur le grand code en filigrane ------------------- */
-.noel .err-fond span{background-image:var(--neige-chapeau-doux),linear-gradient(180deg,#ffffff12,#ff00330f);
-  background-size:.42em .1em,100% 100%;background-repeat:repeat-x,no-repeat;background-position:0 0,0 0}
-
 /* --- Responsive -------------------------------------------------------------- */
-@media(max-width:1100px){
-  .noel[data-page="lecture"] .lecture{padding-top:150px}
-}
 @media(max-width:720px){
   .noel-bouton-neige{width:34px;height:34px}
   .noel-bouton-neige svg{width:16px;height:16px}
   .noel .logo::after{left:-7px;top:-10px;width:22px;height:20px}
-  .noel[data-page="lecture"] .lecture{padding-top:84px}
-  .noel-voeux{margin:0 16px 28px;padding:30px 20px 24px;border-radius:18px;gap:26px}
+  .noel-voeux{margin:16px 0 0;padding:30px 20px 24px;border-radius:18px;gap:26px}
   .noel-decompte{width:100%;min-width:0}
   .noel-boules{right:16px;gap:10px}
   .noel-boule{--taille:20px;--fil:18px}

@@ -2,6 +2,8 @@
 # tout le reste (pages, /api, /auth…) est traité par l'app Express
 # via netlify/server/index.mjs.
 [build]
+  # Compile les composants React TSX (src/ui -> dist/ui.js) avant le déploiement.
+  command = "npm run build"
   publish = "public"
 
 [server]

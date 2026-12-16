@@ -3,18 +3,32 @@
   "version": "1.4.0",
   "type": "module",
   "scripts": {
+    "build": "esbuild src/ui/index.tsx --bundle --platform=node --format=esm --target=node22 --packages=external --jsx=automatic --outfile=dist/ui.js --log-level=warning",
+    "prestart": "npm run build",
     "start": "node server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "pretest:integration": "npm run build",
     "test:integration": "node test/integration.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
     "dotenv": "^16.4.5",
+    "esbuild": "^0.28.2",
     "express": "^5.0.0",
     "express-rate-limit": "^8.7.4",
     "helmet": "^8.3.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reicon-react": "^1.2.7"
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
   }
 }

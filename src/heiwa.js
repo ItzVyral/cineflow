@@ -2,14 +2,14 @@ import "dotenv/config"
 import * as db from "./db.js"
 import { estTypeMedia } from "./media.js"
 
+export { IMG } from "./media.js"
+
 const BASE = "https://heiwastream.fr/api/v1"
 const DELAI_MAX_MS = 12_000
 const USER_AGENT = "CineFlow/1.2"
 
 /** Durée de vie des listes HeiwaStream gardées en mémoire (catalogue, nouveautés, exports). */
 const DOUZE_HEURES = 12 * 60
-
-export const IMG = "https://image.tmdb.org/t/p/"
 
 /** Erreur HTTP renvoyée par HeiwaStream, avec le corps JSON quand il existe. */
 export class ErreurHeiwa extends Error {
@@ -191,8 +191,10 @@ function cleTmdb() {
 
 const tmdbBrut = (type, id) => enCache(`tmdb:${type}:${id}`, 60, async () => {
   // Une seule requête TMDB : la fiche, le casting, les vidéos, les
-  // recommandations et les images arrivent ensemble, puis restent en cache 1 h.
-  const url = `https://api.themoviedb.org/3/${type}/${id}?language=fr-FR&include_image_language=fr,en,null&append_to_response=credits,videos,recommendations,images&api_key=${cleTmdb()}`
+  // recommandations, les images et la classification (âge conseillé) arrivent
+  // ensemble, puis restent en cache 1 h.
+  const classification = type === "tv" ? "content_ratings" : "release_dates"
+  const url = `https://api.themoviedb.org/3/${type}/${id}?language=fr-FR&include_image_language=fr,en,null&append_to_response=credits,videos,recommendations,images,${classification}&api_key=${cleTmdb()}`
   const reponse = await fetch(url, {
     headers: { "User-Agent": "CineFlow/1.3" },
     signal: AbortSignal.timeout(DELAI_MAX_MS),
@@ -286,6 +288,18 @@ function recommandationsDe(donnees, type) {
   return recommandations
 }
 
+/** Classification française (« 12 », « 16 », « U »…), vide si TMDB n'en donne pas. */
+function classificationDe(donnees, type) {
+  if (type === "tv") {
+    const fr = (donnees?.content_ratings?.results ?? []).find((element) => element?.iso_3166_1 === "FR")
+    return String(fr?.rating ?? "").trim().slice(0, 8)
+  }
+  const fr = (donnees?.release_dates?.results ?? []).find((element) => element?.iso_3166_1 === "FR")
+  return (fr?.release_dates ?? [])
+    .map((date) => String(date?.certification ?? "").trim())
+    .find(Boolean)?.slice(0, 8) ?? ""
+}
+
 function normaliserTmdb(type, id, donnees) {
   const estSerie = type === "tv"
   const genres = genresDe(donnees)
@@ -309,6 +323,8 @@ function normaliserTmdb(type, id, donnees) {
     runtime: estSerie ? null : (Number(donnees?.runtime) || null),
     dureeEpisodes: estSerie ? (Number(donnees?.episode_run_time?.[0]) || null) : null,
     saisons: estSerie ? (Number(donnees?.number_of_seasons) || 0) : 0,
+    episodesTotal: estSerie ? (Number(donnees?.number_of_episodes) || 0) : 0,
+    classification: classificationDe(donnees, type),
     saisonListe: estSerie
       ? (donnees?.seasons ?? [])
         .filter((saison) => Number(saison.season_number) > 0)
@@ -379,9 +395,10 @@ function normaliserHeiwa(type, id, donnees) {
 
 /**
  * Fiche normalisée d'un film ou d'une série. TMDB fournit les affiches, le
- * logo et la note ; l'API HeiwaStream sert de secours si TMDB est indisponible.
+ * logo et la note ; l'API HeiwaStream sert de secours si TMDB est indisponible
+ * (sauf `secoursHeiwa: false`, pour ne pas multiplier les appels /title).
  */
-export async function fiche(type, id) {
+export async function fiche(type, id, { secoursHeiwa = true } = {}) {
   if (!estTypeMedia(type)) throw new ErreurTmdb(404, "Type de média invalide")
   const numero = Number(id)
   if (!Number.isSafeInteger(numero) || numero <= 0) throw new ErreurTmdb(404, "Titre introuvable")
@@ -390,6 +407,7 @@ export async function fiche(type, id) {
     const donnees = await tmdbBrut(type, numero)
     return normaliserTmdb(type, numero, donnees)
   } catch (erreur) {
+    if (!secoursHeiwa) throw erreur
     try {
       const donnees = await titreHeiwa(type, numero)
       return normaliserHeiwa(type, numero, donnees)
@@ -869,13 +887,14 @@ export async function nouveautes() {
   return { results: await avecTitres([...recus, ...(donnees?.results ?? [])]) }
 }
 
-/** Classement des titres les plus regardés (`week` ou `month`). */
-export function topTitres(periode = "week") {
+/** Classement des titres les plus regardés (`week` ou `month`), titres lus dans l'index. */
+export async function topTitres(periode = "week") {
   const periodeValide = periode === "month" ? "month" : "week"
-  return enCacheDurable(`top:${periodeValide}:v1`, DOUZE_HEURES, async () => {
+  const donnees = await enCacheDurable(`top:${periodeValide}:v1`, DOUZE_HEURES, async () => {
     const brut = await heiwa(`/top/${periodeValide}`)
     return { results: identifiants(brut?.results) }
   })
+  return { results: await avecTitres(donnees?.results ?? []) }
 }
 
 /** Catalogue paginé (`movie`, `tv` ou `anime`) : identifiants gardés 12 h. */
