@@ -288,8 +288,119 @@ function lienDiscord() {
   return /^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]{2,64}$/.test(valeur) ? valeur : ""
 }
 
+// --- Thème de Noël -------------------------------------------------------------
+
+/** Date du jour à Paris : la saison suit l'heure française, pas celle du serveur (souvent en UTC). */
+function dateParis(date = new Date()) {
+  try {
+    const parties = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Paris",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).formatToParts(date).map(({ type, value }) => [type, Number(value)]))
+    return { annee: parties.year, mois: parties.month, jour: parties.day }
+  } catch {
+    return { annee: date.getUTCFullYear(), mois: date.getUTCMonth() + 1, jour: date.getUTCDate() }
+  }
+}
+
+/**
+ * Thème de Noël : THEME_NOEL=on l'impose, off le coupe. Sinon (auto ou vide),
+ * il est actif du 1er décembre au 6 janvier, heure de Paris.
+ */
+export function themeNoelActif(date = new Date()) {
+  const reglage = String(process.env.THEME_NOEL ?? "").trim().toLowerCase()
+  if (["on", "1", "oui", "true"].includes(reglage)) return true
+  if (["off", "0", "non", "false"].includes(reglage)) return false
+  const { mois, jour } = dateParis(date)
+  return mois === 12 || (mois === 1 && jour <= 6)
+}
+
+/** Minuit à Paris. Décembre et janvier sont toujours à l'heure d'hiver (UTC+1). */
+const minuitParis = (annee, mois, jour) => Date.UTC(annee, mois - 1, jour) - 60 * 60 * 1000
+
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`
+
+/** Phrase pour les lecteurs d'écran : « Noël dans 8 jours et 14 heures » (même règle dans public/noel.js). */
+function resteLisible(libelle, ms) {
+  const minutes = Math.floor(ms / 60000)
+  const j = Math.floor(minutes / 1440)
+  const h = Math.floor(minutes / 60) % 24
+  const m = minutes % 60
+  const morceaux = j > 0
+    ? [pluriel(j, "jour"), h ? pluriel(h, "heure") : ""]
+    : h > 0
+      ? [pluriel(h, "heure"), m ? pluriel(m, "minute") : ""]
+      : [m > 0 ? pluriel(m, "minute") : "moins d'une minute"]
+  return `${libelle} ${morceaux.filter(Boolean).join(" et ")}`
+}
+
+/** Message du pied de page et cible du compte à rebours, selon le moment de la saison. */
+function saisonNoel(date = new Date()) {
+  const { annee, mois, jour } = dateParis(date)
+  if (mois === 1 && jour <= 6) {
+    return { titre: `Bonne année ${annee}`, phrase: "Que cette nouvelle année soit pleine de grands films.", decompte: null }
+  }
+  if (mois === 12 && jour >= 25) {
+    return {
+      titre: jour <= 26 ? "Joyeux Noël" : "Bonnes fêtes",
+      phrase: jour <= 26
+        ? "Bon film, et joyeux Noël de la part de CineFlow."
+        : "Les derniers marathons de l'année, c'est maintenant.",
+      decompte: { libelle: "Nouvel an dans", cible: minuitParis(annee + 1, 1, 1), fin: `Bonne année ${annee + 1} !` },
+    }
+  }
+  return {
+    titre: "Joyeuses fêtes",
+    phrase: "Plaid, chocolat chaud et grands films : la saison des marathons est ouverte.",
+    decompte: { libelle: "Noël dans", cible: minuitParis(annee, 12, 25), fin: "Joyeux Noël !" },
+  }
+}
+
+const UNITES_DECOMPTE = [["j", "Jours"], ["h", "Heures"], ["m", "Minutes"], ["s", "Secondes"]]
+
+/** Carte de vœux du pied de page. Les valeurs sont justes sans JS ; noel.js les fait défiler. */
+function blocNoel(date = new Date()) {
+  const saison = saisonNoel(date)
+  let decompte = ""
+  if (saison.decompte) {
+    const { libelle, cible, fin } = saison.decompte
+    const reste = Math.max(0, cible - date.getTime())
+    const secondes = Math.floor(reste / 1000)
+    const valeurs = {
+      j: Math.floor(secondes / 86400),
+      h: Math.floor(secondes / 3600) % 24,
+      m: Math.floor(secondes / 60) % 60,
+      s: secondes % 60,
+    }
+    decompte = `<div class="noel-decompte" data-noel-decompte data-cible="${cible}" data-libelle="${e(libelle)}" data-fin="${e(fin)}">
+      <p class="noel-decompte-libelle" data-noel-libelle>${e(libelle)}</p>
+      <p class="noel-decompte-chiffres" aria-hidden="true">${UNITES_DECOMPTE.map(([u, nom]) => `<span class="noel-unite-${u}"><b data-u="${u}">${String(valeurs[u]).padStart(2, "0")}</b><small>${nom}</small></span>`).join("")}</p>
+      <p class="sr-only" data-noel-lisible>${e(resteLisible(libelle, reste))}</p>
+    </div>`
+  }
+  return `<div class="noel-voeux">
+    <span class="noel-boules" aria-hidden="true">
+      <span class="noel-boule"><i></i></span>
+      <span class="noel-boule noel-boule-or"><i></i></span>
+      <span class="noel-boule noel-boule-argent"><i></i></span>
+    </span>
+    <div class="noel-voeux-texte">
+      <p class="noel-voeux-etiquette">( Saison des fêtes )</p>
+      <p class="noel-voeux-titre">${e(saison.titre)}</p>
+      <p class="noel-voeux-phrase">${e(saison.phrase)}</p>
+    </div>
+    ${decompte}
+  </div>`
+}
+
+const boutonNeige = `<button type="button" class="noel-bouton-neige" data-neige aria-pressed="true" aria-label="Neige" title="Couper la neige">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10M9.5 3 12 5.5 14.5 3M9.5 21 12 18.5 14.5 21M18.54 5.34l-.91 3.41 3.41.92M21.04 14.34l-3.41.91.91 3.42M5.46 18.67l.91-3.42-3.41-.91M2.96 9.67l3.41-.92-.91-3.41"/></svg>
+    </button>`
+
 /** Pied de page commun. La mention TMDB est obligatoire. */
-function piedDePage() {
+function piedDePage({ noel = false } = {}) {
   const discord = lienDiscord()
   return `<footer class="pied">
   <div class="pied-haut">
@@ -303,6 +414,7 @@ function piedDePage() {
       <a href="${LIEN_GITHUB}" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>
   </div>
+  ${noel ? blocNoel() : ""}
   <div class="pied-bas">
     <span class="built" tabindex="0">Built by ItzVyral<span class="built-plus"><span><i>…and ✺ Claude too</i></span></span></span>
   </div>
@@ -316,6 +428,9 @@ function piedDePage() {
 export function page({ titre, corps, actif = "", user = null, recherche = "", chemin = "/", nomPage = "", description = "", scripts = ["/app.js"] }) {
   const nav = liensNav.map(([cle, href, libelle]) => `<a class="pill${actif === cle ? " on" : ""}" href="${href}"
     ${actif === cle ? 'aria-current="page"' : ""}><svg class="pill-icone" viewBox="0 0 24 24" aria-hidden="true">${iconesNav[cle]}</svg><span>${libelle}</span></a>`).join("")
+  // Thème de Noël : CSS et JS chargés seulement pendant la saison.
+  const noel = themeNoelActif()
+  const listeScripts = [...new Set([...scripts, "/motion.js", ...(noel ? ["/noel.js"] : [])])]
 
   return `<!doctype html>
 <html lang="fr">
@@ -330,10 +445,12 @@ ${description ? `<meta name="description" content="${e(description)}">` : ""}
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
 <link rel="icon" type="image/svg+xml" href="/icone.svg">
 <link rel="stylesheet" href="${asset("/style.css")}">
+${noel ? `<link rel="stylesheet" href="${asset("/noel.css")}">` : ""}
 </head>
-<body data-connecte="${user ? 1 : 0}" data-page="${e(nomPage)}">
+<body${noel ? ' class="noel"' : ""} data-connecte="${user ? 1 : 0}" data-page="${e(nomPage)}">
 <header>
   <a class="logo" href="/" aria-label="CineFlow, accueil"><picture><source media="(max-width:400px)" srcset="/icone.svg"><img src="/logo.svg" alt="CineFlow"></picture></a>
+  ${noel ? boutonNeige : ""}
   <nav class="pills" aria-label="Navigation principale">${nav}</nav>
   <div class="entete-droite">
     <form class="recherche" action="/recherche" method="get" role="search">
@@ -347,8 +464,8 @@ ${description ? `<meta name="description" content="${e(description)}">` : ""}
   </div>
 </header>
 ${corps}
-${piedDePage()}
-${[...new Set([...scripts, "/motion.js"])].map((src) => `<script src="${e(asset(src))}" defer></script>`).join("\n")}
+${piedDePage({ noel })}
+${listeScripts.map((src) => `<script src="${e(asset(src))}" defer></script>`).join("\n")}
 </body>
 </html>`
 }
@@ -362,9 +479,19 @@ const SCENES_ERREUR = {
   503: "Salle fermée",
 }
 
+// Pendant le thème de Noël.
+const SCENES_ERREUR_NOEL = {
+  403: "Réservé aux lutins",
+  404: "Le traîneau s'est perdu",
+  429: "Embouteillage de traîneaux",
+  500: "Bobine gelée",
+  502: "Guirlande en court-circuit",
+  503: "Fermé pour le réveillon",
+}
+
 export function pageErreur(statut, titre, message, { user = null, chemin = "/" } = {}) {
   const code = String(statut)
-  const scene = SCENES_ERREUR[statut] ?? "Hors champ"
+  const scene = (themeNoelActif() ? SCENES_ERREUR_NOEL[statut] : null) ?? SCENES_ERREUR[statut] ?? "Hors champ"
   return page({
     titre,
     user,
