@@ -3,10 +3,14 @@
   "configurations": [
     {
       "name": "cineflow",
-      "runtimeExecutable": "node",
-      "runtimeArgs": ["server.js"],
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "start"
+      ],
       "port": 3000,
-      "env": { "PORT": "3000" }
+      "env": {
+        "PORT": "3000"
+      }
     }
   ]
 }

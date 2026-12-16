@@ -92,6 +92,11 @@ Renseigne ensuite le `.env` (voir la section suivante), puis lance :
 npm start
 ```
 
+`npm start` compile d'abord les composants React TSX de `src/ui` en
+`dist/ui.js` (esbuild, moins d'une seconde) : c'est le script `npm run build`,
+à lancer soi-même seulement si on démarre avec `node server.js`.
+`npm run typecheck` vérifie les types TypeScript.
+
 Le site est disponible sur <http://localhost:3000>. Sans `DATABASE_URL`, la base est un
 Postgres embarqué (PGlite) stocké dans `data/pglite`, créé au premier
 démarrage avec ses migrations : rien à installer. Avec `DATABASE_URL`, le
@@ -196,15 +201,23 @@ src/
 ├── heiwa.js            # client HeiwaStream, TMDB et cache mémoire
 ├── media.js            # types (movie/tv), filtres (anime), libellés de badge
 ├── nameplate.js        # validation des assets/palettes et URL CDN Discord
-├── render.js           # gabarit HTML, cartes, boutons, pagination, nameplate
+├── render.js           # lien entre les routes et les composants TSX, pages encore en chaînes
 ├── session.js          # cookie de session signé HMAC
+├── ui/                 # composants React TSX rendus côté serveur (react-dom/server)
+│   ├── index.tsx       # point d'entrée compilé en dist/ui.js
+│   ├── Gabarit.tsx     # document, en-tête, pied de page
+│   ├── Accueil.tsx     # page d'accueil (bandeau, rangées, bannière Discord)
+│   ├── Cartes.tsx      # cartes affiche, paysage et Top 10
+│   └── …               # Entete, PiedDePage, Heros, Rangee, Noel, outils, types
 └── routes/
     ├── pages.js        # accueil, lecteur film/série, recherche, catalogue, favoris, profil
     └── api.js          # favoris, liste, historique, avis, demandes (JSON)
+dist/ui.js              # composants compilés (généré par npm run build, ignoré par Git)
 public/
-├── app.js              # actions client (favoris, avis, menus, récemment vus)
+├── app.js              # actions client (favoris, avis, menus, carrousel, récemment vus)
 ├── player.js           # lecteur : messages Heiwa, panneau, reprise, demandes, modale
-├── style.css           # design sombre, responsive
+├── style.css           # nouveau design : en-tête, bandeau, cartes, rangées, pied de page
+├── pages.css           # styles des pages pas encore refaites (refonte en cours)
 ├── noel.css            # thème de Noël (chargé seulement pendant la saison)
 ├── noel.js             # neige, guirlande, compte à rebours du thème de Noël
 ├── logo.svg
@@ -217,10 +230,12 @@ public/
 
 | Route | Contenu |
 | --- | --- |
-| `/` | Nouveautés mixtes, « Continuer de regarder », recherche. |
-| `/film/:id` | Fiche et lecteur d'un film, pleine largeur. |
-| `/serie/:id/:saison/:episode` | Fiche et lecteur d'un épisode, avec panneau langues et épisodes. |
-| `/serie/:id` | Redirige vers le dernier épisode commencé (compte connecté) ou le premier épisode disponible (`?reprise=1`). |
+| `/` | Bandeau à la une, Reprendre, Top 10 de la semaine, Nouveautés, « Parce que tu as regardé », Films, Séries, Animés, Récemment vus. |
+| `/film/:id` | Fiche d'un film : bandeau, Regarder / Reprendre, avis, titres similaires, infos. |
+| `/film/:id/regarder` | Lecteur du film. |
+| `/serie/:id` | Fiche d'une série, avec les épisodes de la saison (`?saison=N`). |
+| `/serie/:id/regarder` | Redirige vers le dernier épisode commencé (compte connecté) ou le premier épisode disponible (`?reprise=1`). |
+| `/serie/:id/:saison/:episode` | Lecteur d'un épisode, avec panneau langues et épisodes. |
 | `/serie/:id/:saison` | Redirige vers le premier épisode disponible de la saison. |
 | `/serie/:id/:saison/panneau` | JSON du panneau pour la saison, l'épisode et la langue actifs (`Cache-Control: no-store`). |
 | `POST /heiwa/webhook` | Webhook HeiwaStream (nouveautés), signé `X-Heiwa-Signature` ; `404` si non configuré, `401` si la signature ne correspond pas. |

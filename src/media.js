@@ -2,6 +2,9 @@
 // `anime` n'est pas un type d'API : ce sont des séries `tv` avec kind = "anime".
 export const TYPES_MEDIA = ["movie", "tv"]
 
+/** Base des images TMDB : `${IMG}${taille}${chemin}` (w185, w300, w342, w500, w780, original…). */
+export const IMG = "https://image.tmdb.org/t/p/"
+
 export const FILTRES_RECHERCHE = ["tous", "movie", "tv", "anime"]
 
 export const estTypeMedia = (valeur) => TYPES_MEDIA.includes(valeur)

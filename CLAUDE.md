@@ -5,27 +5,37 @@ Site de streaming de films et séries. Données et images via TMDB, catalogue et
 ## Stack
 
 - Node 18+, Express 5, ESM (`"type": "module"`)
-- HTML rendu côté serveur (template strings), JS vanilla dans `public/`
-- Pas de framework front, pas de bundler
-- Dépendances : `express`, `dotenv` (d'autres seulement si la tâche l'exige, ex. `pg`, `helmet`)
+- Pages en React TSX rendues côté serveur (`react-dom/server`, `src/ui/`), compilées par esbuild en `dist/ui.js` ; pas de React dans le navigateur
+- Pages pas encore passées en TSX : template strings dans `src/routes/pages.js`, avec `e()`
+- JS vanilla dans `public/` (app.js, motion.js, player.js, noel.js)
+- Icônes : `reicon-react` (https://reicon.dev)
+- Dépendances : `express`, `dotenv`, `react`, `react-dom`, `reicon-react`, `esbuild` (d'autres seulement si la tâche l'exige, ex. `pg`, `helmet`)
 
 ## Commandes
 
 - `npm install` : installer
-- `npm start` : lancer sur http://localhost:3000
+- `npm start` : compiler `src/ui` puis lancer sur http://localhost:3000
+- `npm run build` : compiler les composants TSX (`dist/ui.js`)
+- `npm run typecheck` : vérifier les types TypeScript
 - `node --check server.js` : vérifier la syntaxe
 
 ## Structure
 
 ```
-server.js        routes et gabarits HTML
-heiwa.js         client HeiwaStream, cache mémoire (enCache), client TMDB
+server.js            app Express, sécurité, montage des routes
+src/
+  heiwa.js           client HeiwaStream, cache (enCache), client TMDB
+  render.js          lien entre les routes et les composants TSX
+  routes/pages.js    données des pages (accueil, fiche, lecteur, recherche…)
+  ui/*.tsx           composants React TSX (gabarit, cartes, rangées, fiche, lecteur…)
+dist/ui.js           composants compilés (npm run build, ignoré par Git)
 public/
-  style.css      tout le CSS
-  logo.svg       bannière transparente (en-tête)
-  icone.svg      icône « C » (favicon)
-  player.js      JS de la page de lecture (si présent)
-.env             secrets, jamais commité
+  style.css          design (en-tête, cartes, accueil, fiche, lecteur, recherche)
+  pages.css          styles des pages pas encore passées en TSX (profil, admin…)
+  app.js, motion.js  comportements (favoris, carrousel, modale, animations)
+  player.js          JS de la page du lecteur
+  noel.css, noel.js  thème de Noël
+.env                 secrets, jamais commité
 ```
 
 Découper en fichiers (auth.js, db.js, routes/…) quand `server.js` grossit, plutôt que d'en faire un fichier géant.
@@ -44,14 +54,14 @@ Maintenir `.env.example` à jour. Ne jamais mettre de clé dans une page, une UR
 - Fond `#101012`, cartes `#1c1c20`, texte `#f1f1f4`, texte doux `#a4a4ad`
 - Accent rouge `#FF0033` : boutons principaux, états actifs, focus, barre de progression
 - Police Inter, rayons 10 à 16 px
-- Disposition inspirée de Jellyfin : bandeau héros, onglets en pilule, rangées d'affiches
+- Disposition inspirée de HeiwaStream : en-tête en liens texte, bandeau plein écran avec vignettes, rangées d'affiches et de vignettes 16:9, Top 10 à chiffres détourés, fiche séparée du lecteur, pied de page en carte
 - Focus clavier visible, `prefers-reduced-motion` respecté, `aria-label` sur les boutons-icônes
 - Logo : `public/logo.svg` dans l'en-tête, `public/icone.svg` en favicon
 - Le pied de page garde la mention d'attribution TMDB (obligatoire)
 
 ## TMDB
 
-- Appels côté serveur uniquement, en une requête avec `append_to_response` (credits, videos, recommendations, images), langue `fr-FR`
+- Appels côté serveur uniquement, en une requête avec `append_to_response` (credits, videos, recommendations, images, et `release_dates` ou `content_ratings` pour la classification), langue `fr-FR`
 - Images : `https://image.tmdb.org/t/p/{taille}{chemin}` (w185, w300, w342, w500, original)
 - Cache d'une heure via `enCache`
 
@@ -89,17 +99,22 @@ Webhooks (facultatif) : `POST /heiwa/webhook`, répondre 200 tout de suite, vér
 - Commandes vers le lecteur : `play`, `pause`, `seek` (position), `volume`, `mute`, `episode` (season, episode)
 - Le choix de la langue se fait par l'URL (`lang=`), pas par message
 
+## Fiche d'un titre
+
+- `/film/:id` et `/serie/:id` (`?saison=N`), séparées du lecteur comme sur HeiwaStream
+- Bandeau (logo, classification, note, Regarder ou Reprendre SxxExx avec barre de progression, bande-annonce, Ma liste, Favori), épisodes de la saison en grille, avis, « Dans le même esprit », infos (casting, résumé, faits)
+
 ## Page de lecture
 
-- `/film/:id` et `/serie/:id/:saison/:episode`
-- Barre fine en haut (« ‹ Retour », titre + SxxExx, « Copier le lien »), lecteur dans un cadre arrondi, infos TMDB dessous
+- `/film/:id/regarder` et `/serie/:id/:saison/:episode` (`/serie/:id/regarder` redirige vers l'épisode à reprendre)
+- Sans l'en-tête du site : barre fine en haut (« ‹ Retour », titre + SxxExx, « Copier le lien »), lecteur dans un cadre arrondi sur fond flouté, infos de l'épisode et lien vers la fiche dessous
 - Séries : panneau d'épisodes à droite construit par le site (miniatures TMDB, saisons, langues, bouton « Suivant »), synchronisé avec le lecteur via les messages `episode` et `time`
 - Pas de « Regarder ensemble », pas de bouton de téléchargement
 - Si `available` vaut `false` : état « Pas encore disponible » avec bouton « Demander ce titre »
 
 ## Conventions
 
-- Échapper tout texte affiché avec `e()`
+- Échapper tout texte affiché avec `e()` dans les template strings ; en TSX, React échappe tout seul (jamais de `dangerouslySetInnerHTML` avec des données externes)
 - Les erreurs externes (TMDB, HeiwaStream) ne doivent jamais faire tomber une page : `.catch(() => null)` et état vide propre
 - Requêtes SQL préparées uniquement (si base de données)
 - Commentaires en français quand c'est utile, noms de variables en français ou en anglais selon l'existant

@@ -63,41 +63,34 @@
     maj()
   }
 
-  // --- Navigation en pilules : indicateur qui glisse --------------------------
-  function pilules() {
-    const nav = document.querySelector("nav.pills")
+  // --- Navigation : le trait rouge glisse sous le lien survolé ---------------
+  function navigation() {
+    const nav = document.querySelector(".nav-principale")
     if (!nav) return
     const indic = document.createElement("span")
-    indic.className = "pill-indicateur"
+    indic.className = "nav-indicateur"
     indic.setAttribute("aria-hidden", "true")
-    nav.prepend(indic)
+    nav.append(indic)
     nav.classList.add("avec-indicateur")
 
-    const placer = (pill, instantane = false) => {
-      if (!pill) {
+    const placer = (lien, instantane = false) => {
+      if (!lien) {
         indic.style.opacity = "0"
         return
       }
       if (instantane) indic.style.transition = "none"
       indic.style.opacity = "1"
-      indic.style.width = `${pill.offsetWidth}px`
-      indic.style.transform = `translateX(${pill.offsetLeft}px)`
+      indic.style.width = `${lien.offsetWidth}px`
+      indic.style.transform = `translateX(${lien.offsetLeft}px)`
       if (instantane) requestAnimationFrame(() => { indic.style.transition = "" })
     }
-    const actif = () => nav.querySelector(".pill.on")
+    const actif = () => nav.querySelector(".lien-nav.on")
 
     placer(actif(), true)
-    nav.classList.toggle("survol-libre", !actif())
-    for (const pill of nav.querySelectorAll(".pill")) {
-      pill.addEventListener("pointerenter", () => {
-        nav.classList.add("survol")
-        placer(pill)
-      })
+    for (const lien of nav.querySelectorAll(".lien-nav")) {
+      lien.addEventListener("pointerenter", () => placer(lien))
     }
-    nav.addEventListener("pointerleave", () => {
-      nav.classList.remove("survol")
-      placer(actif())
-    })
+    nav.addEventListener("pointerleave", () => placer(actif()))
     window.addEventListener("resize", () => placer(actif(), true))
     document.fonts?.ready.then(() => placer(actif(), true))
   }
@@ -105,7 +98,7 @@
   // --- Apparition au défilement (cascade) -------------------------------------
   // Les affiches (.carte) n'en font plus partie : elles s'affichent sans coulisser.
   const SELECTEUR_REVELE = [
-    "main h2", ".fiche-principale",
+    ".rangee", ".banniere-discord", ".page h2", ".lecture h2", ".fiche-principale",
     ".saison-carte", ".personne", ".avis", ".vide-boite",
     ".lecteur-cadre", ".avis-cta", ".form-avis", ".zone-danger", ".onglets", ".titre-page",
     ".pl-tete", ".pl-vide", ".pied-geant",
@@ -150,7 +143,8 @@
     let image = 0
 
     document.addEventListener("pointermove", (event) => {
-      const affiche = event.target.closest?.(".carte .affiche, .fiche-affiche")
+      // Affiches seulement : les vignettes paysage restent à plat.
+      const affiche = event.target.closest?.(".carte-affiche .affiche, .carte-top10 .affiche, .fiche-affiche")
       if (affiche !== cible) {
         cible?.classList.remove("incline")
         cible?.style.removeProperty("--rx")
@@ -217,7 +211,7 @@
   // --- Boutons : onde au clic --------------------------------------------------
   function ondes() {
     document.addEventListener("pointerdown", (event) => {
-      const bouton = event.target.closest?.(".play, .btn-demande, .suivant, .danger, .discord, .btn-ligne, .act-texte")
+      const bouton = event.target.closest?.(".btn, .play, .btn-demande, .suivant, .danger, .discord, .btn-ligne, .act-texte")
       if (!bouton) return
       const r = bouton.getBoundingClientRect()
       const onde = document.createElement("span")
@@ -229,24 +223,34 @@
     })
   }
 
-  // --- Rangées : défilement horizontal à la molette + flèches -----------------
+  // --- Rangées : flèches de défilement ---------------------------------------
+  // Les rangées TSX arrivent avec leurs flèches (src/ui/Rangee.tsx) ; celles des
+  // pages pas encore refaites reçoivent un cadre et des flèches créés ici.
+  const etatsRangees = new Set()
   function rangees() {
     for (const rang of document.querySelectorAll(".rang")) {
       if (rang.dataset.fleches) continue
       rang.dataset.fleches = "1"
-      const cadre = document.createElement("div")
-      cadre.className = "rang-cadre"
-      rang.before(cadre)
-      cadre.append(rang)
+      let cadre = rang.parentElement?.classList.contains("rang-cadre") ? rang.parentElement : null
+      if (!cadre) {
+        cadre = document.createElement("div")
+        cadre.className = "rang-cadre"
+        rang.before(cadre)
+        cadre.append(rang)
+      }
 
       const fleche = (sens) => {
-        const b = document.createElement("button")
-        b.type = "button"
-        b.className = `rang-fleche rang-fleche-${sens > 0 ? "droite" : "gauche"}`
-        b.setAttribute("aria-label", sens > 0 ? "Défiler vers la droite" : "Défiler vers la gauche")
-        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${sens > 0 ? "M9 5l7 7-7 7" : "M15 5l-7 7 7 7"}"/></svg>`
+        const cote = sens > 0 ? "droite" : "gauche"
+        let b = cadre.querySelector(`:scope > .rang-fleche-${cote}`)
+        if (!b) {
+          b = document.createElement("button")
+          b.type = "button"
+          b.className = `rang-fleche rang-fleche-${cote}`
+          b.setAttribute("aria-label", sens > 0 ? "Défiler vers la droite" : "Défiler vers la gauche")
+          b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${sens > 0 ? "M9 5l7 7-7 7" : "M15 5l-7 7 7 7"}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+          cadre.append(b)
+        }
         b.addEventListener("click", () => rang.scrollBy({ left: sens * rang.clientWidth * 0.85, behavior: calme ? "auto" : "smooth" }))
-        cadre.append(b)
         return b
       }
       const gauche = fleche(-1)
@@ -259,8 +263,10 @@
       }
       rang.addEventListener("scroll", etat, { passive: true })
       window.addEventListener("resize", etat)
-      etat()
+      etatsRangees.add(etat)
     }
+    // Une rangée remplie après coup (récents locaux) peut se mettre à déborder.
+    for (const etat of etatsRangees) etat()
   }
 
   // --- Profil : lettres masquées, odomètre, parallaxe (inspiration Lusion) ----
@@ -424,15 +430,12 @@
       return
     }
     racine.classList.add("js-motion")
-    pilules()
+    navigation()
     profil()
     reveler()
     compteurs()
     ondes()
-    if (pointeurFin) {
-      inclinaison()
-      projecteur()
-    }
+    if (pointeurFin) projecteur()
     // Contenu ajouté plus tard (récents locaux, retours d'API) : images et rangées suivies aussi.
     new MutationObserver(() => {
       suivreImages()

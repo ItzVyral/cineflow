@@ -73,13 +73,13 @@ async function page(chemin, options = {}) {
 
 const accueil = await page("/")
 verifier("GET / → 200", accueil.statut === 200, String(accueil.statut))
-verifier("accueil : cartes avec badge", accueil.texte.includes("badge-media"))
+verifier("accueil : cartes avec infos", accueil.texte.includes("sous-titre-carte"))
 verifier("accueil : rangée nouveautés", accueil.texte.includes("Nouveautés"))
-verifier("accueil : recherche multi-type", accueil.texte.includes("Film, série, animé"))
+verifier("accueil : recherche multi-type", accueil.texte.includes("Rechercher un film, une série ou un animé"))
 verifier("accueil invité : emplacement récemment vus", accueil.texte.includes("data-recents-locaux"))
 verifier("accueil : liens vers /serie", accueil.texte.includes('href="/serie/'))
 
-const film = await page("/film/550")
+const film = await page("/film/550/regarder")
 verifier("GET /film/550 → 200", film.statut === 200, String(film.statut))
 verifier("film : lecteur /embed/movie/550", film.texte.includes("heiwastream.fr/embed/movie/550"))
 verifier("film : paramètres du lecteur", film.texte.includes("site=") && film.texte.includes("report=1"))
@@ -91,8 +91,13 @@ verifier("film : chip Film", film.texte.includes(">Film<"))
 verifier("film : boutons typés movie", film.texte.includes('data-media="movie" data-id="550"'))
 verifier("film : données pour les récents locaux", film.texte.includes('data-vue-type="movie" data-vue-id="550"'))
 verifier("film : affiche des récents locaux", film.texte.includes('data-vue-affiche="https://image.tmdb.org/t/p/w342'))
-verifier("film : fiche TMDB complète", film.texte.includes('class="fiche"') && film.texte.includes("Casting") && film.texte.includes("Titres similaires"))
-verifier("film : bande-annonce accessible", film.texte.includes("data-bande-annonce=") && film.texte.includes("role=\"dialog\""))
+verifier("film : lien vers la fiche", film.texte.includes('data-fiche="/film/550"'))
+
+const ficheFilm = await page("/film/550")
+verifier("GET /film/550 (fiche) → 200", ficheFilm.statut === 200, String(ficheFilm.statut))
+verifier("fiche film : bouton vers le lecteur", ficheFilm.texte.includes('href="/film/550/regarder"'))
+verifier("fiche film : avis et infos", ficheFilm.texte.includes('id="avis"') && ficheFilm.texte.includes('id="infos"'))
+verifier("fiche film : bande-annonce accessible", ficheFilm.texte.includes("data-bande-annonce=") && ficheFilm.texte.includes("role=\"dialog\""))
 
 const serie = await page("/serie/46260/1/1")
 verifier("GET /serie/46260/1/1 → 200", serie.statut === 200, String(serie.statut))
@@ -105,17 +110,15 @@ verifier("série : épisode actif", serie.texte.includes('aria-current="true"') 
 verifier("série : liste des épisodes", serie.texte.includes("episodes-liste") && serie.texte.includes("episode-titre"))
 verifier("série : langues proposées", serie.texte.includes("langues-liste") && serie.texte.includes("aria-pressed="))
 verifier("série : bouton suivant", serie.texte.includes("data-suivant") && serie.texte.includes("Suivant · Saison"))
-verifier("série : genre Animation", serie.texte.includes('<span class="chip">Animation</span>'))
-verifier("série : saisons TMDB", serie.texte.includes("<h2>Saisons</h2>") && serie.texte.includes("saison-carte"))
-verifier("série : fiche TMDB complète", serie.texte.includes("Casting") && serie.texte.includes("Titres similaires"))
+verifier("série : lien vers la fiche", serie.texte.includes('data-fiche="/serie/46260"'))
 
 const serieS2 = await page("/serie/46260/2")
 verifier("/serie/46260/2 → 302", serieS2.statut === 302, String(serieS2.statut))
 verifier("/serie/46260/2 → premier épisode", /^\/serie\/46260\/2\/\d+/.test(serieS2.entetes.get("location") ?? ""))
 
-const serieRacine = await page("/serie/46260")
-verifier("/serie/46260 → 302", serieRacine.statut === 302, String(serieRacine.statut))
-verifier("/serie/46260 → S1E1 avec reprise", serieRacine.entetes.get("location") === "/serie/46260/1/1?reprise=1")
+const serieRacine = await page("/serie/46260/regarder")
+verifier("/serie/46260/regarder → 302", serieRacine.statut === 302, String(serieRacine.statut))
+verifier("/serie/46260/regarder → S1E1 avec reprise", serieRacine.entetes.get("location") === "/serie/46260/1/1?reprise=1")
 
 const panneau = await page("/serie/46260/2/panneau?actifSaison=1&actifEpisode=5&lang=vostfr")
 verifier("panneau JSON → 200", panneau.statut === 200, String(panneau.statut))
@@ -127,7 +130,7 @@ verifier("panneau JSON : pas de cache", panneau.entetes.get("cache-control") ===
 
 const anime = await page("/catalogue?type=anime")
 verifier("GET /catalogue?type=anime → 200", anime.statut === 200)
-verifier("catalogue animé : badges Anime", anime.texte.includes('badge-media">Anime'))
+verifier("catalogue animé : cartes Anime", anime.texte.includes("· Anime</span>"))
 verifier("catalogue animé : pagination typée", anime.texte.includes("type=anime&amp;page=2"))
 
 const seriePage2 = await page("/catalogue?type=tv&page=2")
@@ -136,11 +139,11 @@ verifier("catalogue série : pagination typée", seriePage2.texte.includes("type
 
 const rechercheAnime = await page("/recherche?q=naruto&type=anime")
 verifier("recherche animé → 200", rechercheAnime.statut === 200)
-verifier("recherche animé : uniquement Anime", rechercheAnime.texte.includes('badge-media">Anime') && !rechercheAnime.texte.includes('badge-media">Film'))
+verifier("recherche animé : uniquement Anime", rechercheAnime.texte.includes("· Anime</span>") && !rechercheAnime.texte.includes("· Film</span>"))
 
 const rechercheFilm = await page("/recherche?q=matrix")
 verifier("recherche mixte → 200", rechercheFilm.statut === 200)
-verifier("recherche mixte : cartes Film", rechercheFilm.texte.includes('badge-media">Film'))
+verifier("recherche mixte : cartes Film", rechercheFilm.texte.includes("· Film</span>"))
 verifier("recherche mixte : liens /film/603", rechercheFilm.texte.includes('href="/film/603"'))
 
 const rechercheCourte = await page("/recherche?q=a")
@@ -236,11 +239,11 @@ const reprise = await page("/serie/46260/2/53", { avecCookie: true })
 verifier("page série : data-reprise=100", reprise.texte.includes('data-reprise="100"'))
 verifier("page série : texte de reprise", reprise.texte.includes("Reprise à 1 min 40 s"))
 
-const serieReprise = await page("/serie/46260", { avecCookie: true })
-verifier("/serie/46260 connecté → dernier épisode", serieReprise.statut === 302 && serieReprise.entetes.get("location") === "/serie/46260/2/53")
+const serieReprise = await page("/serie/46260/regarder", { avecCookie: true })
+verifier("/serie/46260/regarder connecté → dernier épisode", serieReprise.statut === 302 && serieReprise.entetes.get("location") === "/serie/46260/2/53")
 
 const accueilConnecte = await page("/", { avecCookie: true })
-verifier("accueil connecté : Continuer de regarder", accueilConnecte.texte.includes("Continuer de regarder"))
+verifier("accueil connecté : rangée Reprendre", accueilConnecte.texte.includes("Reprendre"))
 verifier("accueil connecté : sous-titre S02E53", accueilConnecte.texte.includes("S02E53"))
 verifier("accueil connecté : lien vers l'épisode", accueilConnecte.texte.includes('href="/serie/46260/2/53"'))
 
