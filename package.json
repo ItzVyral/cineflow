@@ -1,6 +1,6 @@
 {
   "name": "cineflow",
-  "version": "1.4.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "build": "esbuild src/ui/index.tsx --bundle --platform=node --format=esm --target=node22 --packages=external --jsx=automatic --outfile=dist/ui.js --log-level=warning",
