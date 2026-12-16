@@ -54,7 +54,13 @@ export function PiedDePage({ noel = false }: { noel?: boolean }) {
             </div>
           ))}
         </nav>
-        <p className="pied-tmdb">Données et images : TMDB. Ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.</p>
+        <p className="pied-tmdb">
+          Données et images : TMDB. Ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.
+          <br />
+          Catalogue, lecteur et avis grâce à l'API{" "}
+          <a href="https://heiwastream.fr" target="_blank" rel="noopener noreferrer">HeiwaStream</a>, qui a aussi inspiré le design du site
+          {" "}(<a href="https://discord.gg/heiwastream" target="_blank" rel="noopener noreferrer">Discord HeiwaStream</a>).
+        </p>
       </div>
       {noel ? <CarteVoeux /> : null}
       <div className="pied-bas">

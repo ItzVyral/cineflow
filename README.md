@@ -425,4 +425,6 @@ puis le supprime à la fin. Aucun avis n'est réellement envoyé à HeiwaStream.
 
 - Données et images : [TMDB](https://www.themoviedb.org/). Ce site utilise
   l'API TMDB mais n'est ni approuvé ni certifié par TMDB.
-- Catalogue, disponibilité, lecteur et avis : HeiwaStream.
+- Catalogue, disponibilité, lecteur et avis : l'API [HeiwaStream](https://heiwastream.fr)
+  ([Discord](https://discord.gg/heiwastream)).
+- Design : inspiré du site [HeiwaStream](https://heiwastream.fr).
