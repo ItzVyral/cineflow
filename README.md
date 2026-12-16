@@ -58,6 +58,16 @@ personnelles.
   est invalidé après envoi.
 - **Profil** : avatar, nameplate Discord derrière le pseudo, compteurs et
   suppression définitive du compte et de toutes ses données, avec confirmation.
+- **Thème de Noël** : actif automatiquement du 1er décembre au 6 janvier
+  (heure de Paris), ou forcé avec `THEME_NOEL`. Neige en trois plans de
+  profondeur (bouton flocon dans l'en-tête pour la couper, choix mémorisé),
+  guirlande lumineuse sous l'en-tête, bonnet sur le logo, lumières floues sur
+  le bandeau héros, titres de section en sucre d'orge, neige posée sur le grand
+  « CINEFLOW » du pied de page et carte de vœux avec compte à rebours jusqu'à
+  Noël puis jusqu'au Nouvel an. Les pages d'erreur prennent des libellés de
+  saison (« Le traîneau s'est perdu »). Tout est dans `public/noel.css` et
+  `public/noel.js`, chargés seulement pendant la saison ; avec
+  `prefers-reduced-motion`, ni neige ni clignotement, seul le décor fixe reste.
 
 ## Prérequis
 
@@ -171,6 +181,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `ADMIN_DISCORD_IDS` | Identifiants Discord ayant accès au panneau `/admin` (séparés par des virgules). |
 | `DISCORD_SERVER_LINK` | Invitation du serveur Discord affichée dans le pied de page (facultatif). |
 | `SESSION_SECRET` | Secret HMAC des cookies de session, obligatoire en production. |
+| `THEME_NOEL` | Thème de Noël : `auto` (défaut, du 1er décembre au 6 janvier, heure de Paris), `on` pour le forcer, `off` pour le couper. |
 
 `.env` est ignoré par Git. `.env.example` ne contient que les noms des
 variables, jamais de valeur réelle.
@@ -194,6 +205,8 @@ public/
 ├── app.js              # actions client (favoris, avis, menus, récemment vus)
 ├── player.js           # lecteur : messages Heiwa, panneau, reprise, demandes, modale
 ├── style.css           # design sombre, responsive
+├── noel.css            # thème de Noël (chargé seulement pendant la saison)
+├── noel.js             # neige, guirlande, compte à rebours du thème de Noël
 ├── logo.svg
 ├── icone.svg
 └── .well-known/
@@ -364,6 +377,11 @@ puis le supprime à la fin. Aucun avis n'est réellement envoyé à HeiwaStream.
 13. Déconnexion, suppression du compte depuis `/profil` en écrivant
     `SUPPRIMER`, puis vérification des en-têtes CSP et des réponses JSON
     `401` / `404` / `429`.
+14. Thème de Noël (`THEME_NOEL=on` hors saison) : neige, guirlande, bonnet et
+    carte de vœux s'affichent ; le bouton flocon coupe la neige et le choix
+    tient après un rechargement ; sur la page de lecture, la neige reste
+    derrière le lecteur ; avec `THEME_NOEL=off`, plus aucune trace du thème
+    (ni `noel.css`, ni `noel.js`).
 
 ## Ce qui n'a pas pu être vérifié
 
@@ -383,6 +401,10 @@ puis le supprime à la fin. Aucun avis n'est réellement envoyé à HeiwaStream.
 - La lecture vidéo réelle et le `seek` auprès des hébergeurs : la
   synchronisation repose sur les messages documentés `ready`, `time` et
   `episode`, testés en injectant ces événements.
+- Thème de Noël : le bandeau héros, les affiches et la page de lecture ont été
+  contrôlés sur des copies de leur structure (sans clés API, ces pages sont
+  vides en local). Le mode `prefers-reduced-motion` n'a pas pu être simulé dans
+  le navigateur de test : il est couvert par les règles CSS et `noel.js`.
 
 ## Crédits
 
