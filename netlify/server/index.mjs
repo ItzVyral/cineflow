@@ -11,6 +11,7 @@ export default app
 export const config = {
   // Fichiers lus au moment de l'exécution (non importés) : versions des assets
   // dans render.js et fichier de vérification HeiwaStream.
+  // dist/ui.js : composants TSX compilés par `npm run build` (commande de build Netlify).
   // Chemins relatifs à la racine du dépôt (dossier de base Netlify), pas à ce fichier.
-  includedFiles: ["public/**"],
+  includedFiles: ["public/**", "dist/**"],
 }
