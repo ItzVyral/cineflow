@@ -67,6 +67,33 @@ function memeChaine(a, b) {
   return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 
+/**
+ * Raison d'un refus de Discord, pour les logs : statut HTTP, code d'erreur OAuth
+ * (`invalid_client` = mauvais secret, `invalid_grant` = code expiré ou
+ * redirect_uri différente…) et délai d'attente sur un 429. Le secret et le code
+ * ne figurent jamais dans les réponses de Discord, rien de sensible n'est noté.
+ */
+async function raisonDiscord(reponse) {
+  const morceaux = [String(reponse.status)]
+  const type = reponse.headers.get("content-type") ?? ""
+  if (type.includes("application/json")) {
+    const corps = await reponse.json().catch(() => null)
+    const code = typeof corps?.error === "string" && /^[a-z_]{1,40}$/.test(corps.error) ? corps.error : null
+    const detail = typeof corps?.error_description === "string"
+      ? corps.error_description.replace(/[^\x20-\x7e]/g, "").slice(0, 120)
+      : typeof corps?.message === "string" ? corps.message.replace(/[^\x20-\x7e]/g, "").slice(0, 120) : ""
+    if (code) morceaux.push(code)
+    if (detail) morceaux.push(`« ${detail} »`)
+  } else if (type.includes("text/html")) {
+    // Page HTML au lieu de JSON : en général un blocage Cloudflare (erreur 1015)
+    // de l'adresse IP de l'hébergeur, partagée avec d'autres sites.
+    morceaux.push("page HTML (blocage Cloudflare de l'IP de l'hébergeur probable)")
+  }
+  const attente = Number(reponse.headers.get("retry-after"))
+  if (reponse.status === 429 && Number.isFinite(attente) && attente > 0) morceaux.push(`réessayer dans ${Math.ceil(attente)} s`)
+  return morceaux.join(", ")
+}
+
 function erreurAuth(req, res, statut, titre, message) {
   // On ne remet jamais l'URL courante dans le bouton de connexion : elle peut contenir
   // le code OAuth ou le state.
@@ -156,7 +183,7 @@ authRouter.get("/discord/callback", async (req, res) => {
     })
 
     if (!reponseToken.ok) {
-      console.warn(`[CineFlow] Échange du code Discord refusé (${reponseToken.status}).`)
+      console.warn(`[CineFlow] Échange du code Discord refusé (${await raisonDiscord(reponseToken)}).`)
       return erreurAuth(req, res, 502, "Connexion impossible", "Discord a refusé la connexion. Réessaie dans un instant.")
     }
 
@@ -173,7 +200,7 @@ authRouter.get("/discord/callback", async (req, res) => {
 
     // Le token Discord n'est volontairement jamais stocké : il ne vit que dans cette requête.
     if (!reponseProfil.ok) {
-      console.warn(`[CineFlow] Profil Discord inaccessible (${reponseProfil.status}).`)
+      console.warn(`[CineFlow] Profil Discord inaccessible (${await raisonDiscord(reponseProfil)}).`)
       return erreurAuth(req, res, 502, "Connexion impossible", "Impossible de récupérer ton profil Discord.")
     }
 
