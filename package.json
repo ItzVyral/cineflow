@@ -3,7 +3,7 @@
   "version": "1.4.0",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/ui/index.tsx --bundle --platform=node --format=esm --target=node22 --packages=external --jsx=automatic --outfile=dist/ui.js --log-level=warning",
+    "build": "esbuild src/ui/index.tsx --bundle --platform=node --format=esm --target=node22 --external:react --external:react/* --external:react-dom --external:react-dom/* --jsx=automatic --outfile=dist/ui.js --log-level=warning",
     "prestart": "npm run build",
     "start": "node server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
