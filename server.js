@@ -10,6 +10,7 @@ import { authRouter } from "./src/auth.js"
 import { lireCookie, middlewareSession } from "./src/session.js"
 import { adminRouter, estAdmin, estModerateur } from "./src/routes/admin.js"
 import { apiRouter } from "./src/routes/api.js"
+import { embedRouter } from "./src/routes/embed.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { webhookRouter } from "./src/routes/webhook.js"
 import { middlewareApercu, pageErreur } from "./src/render.js"
@@ -170,6 +171,7 @@ const limiteurApi = rateLimit({
 app.use("/auth", limiteurAuth, authRouter)
 app.use("/api", limiteurApi, apiRouter)
 app.use("/admin", adminRouter)
+app.use(embedRouter)
 app.use(pagesRouter)
 
 app.use((req, res) => {

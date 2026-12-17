@@ -238,6 +238,7 @@ public/
 | `/serie/:id/:saison/:episode` | Lecteur d'un épisode, avec panneau langues et épisodes. |
 | `/serie/:id/:saison` | Redirige vers le premier épisode disponible de la saison. |
 | `/serie/:id/:saison/panneau` | JSON du panneau pour la saison, l'épisode et la langue actifs (`Cache-Control: no-store`). |
+| `/embed/movie/:id.json`, `/embed/tv/:id.json`, `/embed/tv/:id/:saison/:episode.json` | Aperçu Discord en composants (« component embed », container v2 avec boutons), lu par Discord via `<link rel="discord:component-embed">` ; 3 000 octets max. |
 | `POST /heiwa/webhook` | Webhook HeiwaStream (nouveautés), signé `X-Heiwa-Signature` ; `404` si non configuré, `401` si la signature ne correspond pas. |
 | `/titre/:type/:id` | Ancienne adresse, redirigée en 301 vers `/film/:id` ou `/serie/:id`. |
 | `/recherche?q=…&type=tous\|movie\|tv\|anime` | Recherche HeiwaStream filtrée. |

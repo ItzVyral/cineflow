@@ -171,7 +171,7 @@ const contexteRequete = new AsyncLocalStorage()
 const ROBOTS_APERCU = /Discordbot|Twitterbot|facebookexternalhit|Slackbot|TelegramBot|WhatsApp/i
 
 /** Origine publique : SITE_URL si défini, sinon déduite de la requête (https hors local). */
-function originePublique(req) {
+export function originePublique(req) {
   const site = String(process.env.SITE_URL ?? "").trim().replace(/\/+$/, "")
   if (/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(site)) return site
   const hote = String(req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim().toLowerCase()
@@ -225,6 +225,10 @@ export function apercuMedia(media, { episode = null, lecture = false } = {}) {
     image,
     grandeImage: Boolean(imageEpisode || media.backdrop_path),
     type: serie ? (episode ? "video.episode" : "video.tv_show") : "video.movie",
+    // JSON du container Discord (src/routes/embed.js).
+    composant: episode && serie
+      ? `/embed/tv/${Number(media.id)}/${Number(episode.saison)}/${Number(episode.episode)}.json`
+      : `/embed/${serie ? "tv" : "movie"}/${Number(media.id)}.json`,
   }
 }
 
@@ -238,6 +242,8 @@ export function page({ titre, corps, actif = "", user = null, recherche = "", ch
   const apercuComplet = {
     ...apercu,
     url: apercu.url ?? (contexte?.origine ? `${contexte.origine}${contexte.chemin}` : undefined),
+    // Discord exige une URL absolue sur le même domaine.
+    composant: apercu.composant && contexte?.origine ? `${contexte.origine}${apercu.composant}` : undefined,
     // Barre rouge de l'aperçu Discord : servie aux seuls robots, pour ne pas
     // colorer en rouge la barre d'adresse des navigateurs mobiles.
     couleur: contexte?.robot ? COULEUR_APERCU : undefined,
