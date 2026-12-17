@@ -75,6 +75,9 @@ function memeChaine(a, b) {
  */
 async function raisonDiscord(reponse) {
   const morceaux = [String(reponse.status)]
+  // Version courte (statut + code, ex. « 401 invalid_client ») montrée sur la page
+  // d'erreur, pour diagnostiquer sans accès aux logs de l'hébergeur.
+  let court = String(reponse.status)
   const type = reponse.headers.get("content-type") ?? ""
   if (type.includes("application/json")) {
     const corps = await reponse.json().catch(() => null)
@@ -82,16 +85,20 @@ async function raisonDiscord(reponse) {
     const detail = typeof corps?.error_description === "string"
       ? corps.error_description.replace(/[^\x20-\x7e]/g, "").slice(0, 120)
       : typeof corps?.message === "string" ? corps.message.replace(/[^\x20-\x7e]/g, "").slice(0, 120) : ""
-    if (code) morceaux.push(code)
+    if (code) {
+      morceaux.push(code)
+      court += ` ${code}`
+    }
     if (detail) morceaux.push(`« ${detail} »`)
   } else if (type.includes("text/html")) {
     // Page HTML au lieu de JSON : en général un blocage Cloudflare (erreur 1015)
     // de l'adresse IP de l'hébergeur, partagée avec d'autres sites.
     morceaux.push("page HTML (blocage Cloudflare de l'IP de l'hébergeur probable)")
+    court += " blocage IP"
   }
   const attente = Number(reponse.headers.get("retry-after"))
   if (reponse.status === 429 && Number.isFinite(attente) && attente > 0) morceaux.push(`réessayer dans ${Math.ceil(attente)} s`)
-  return morceaux.join(", ")
+  return { texte: morceaux.join(", "), court }
 }
 
 function erreurAuth(req, res, statut, titre, message) {
@@ -183,8 +190,9 @@ authRouter.get("/discord/callback", async (req, res) => {
     })
 
     if (!reponseToken.ok) {
-      console.warn(`[CineFlow] Échange du code Discord refusé (${await raisonDiscord(reponseToken)}).`)
-      return erreurAuth(req, res, 502, "Connexion impossible", "Discord a refusé la connexion. Réessaie dans un instant.")
+      const raison = await raisonDiscord(reponseToken)
+      console.warn(`[CineFlow] Échange du code Discord refusé (${raison.texte}).`)
+      return erreurAuth(req, res, 502, "Connexion impossible", `Discord a refusé la connexion (code : ${raison.court}). Réessaie dans un instant.`)
     }
 
     const jeton = await reponseToken.json()
@@ -200,8 +208,9 @@ authRouter.get("/discord/callback", async (req, res) => {
 
     // Le token Discord n'est volontairement jamais stocké : il ne vit que dans cette requête.
     if (!reponseProfil.ok) {
-      console.warn(`[CineFlow] Profil Discord inaccessible (${await raisonDiscord(reponseProfil)}).`)
-      return erreurAuth(req, res, 502, "Connexion impossible", "Impossible de récupérer ton profil Discord.")
+      const raison = await raisonDiscord(reponseProfil)
+      console.warn(`[CineFlow] Profil Discord inaccessible (${raison.texte}).`)
+      return erreurAuth(req, res, 502, "Connexion impossible", `Impossible de récupérer ton profil Discord (code : ${raison.court}).`)
     }
 
     const profil = await reponseProfil.json()
@@ -237,7 +246,8 @@ authRouter.get("/discord/callback", async (req, res) => {
     const nameplateAsset = nameplate?.asset
     const nameplatePalette = nameplate?.palette
 
-    await db.enregistrerUtilisateur({
+    // Une base injoignable n'est pas une panne Discord : message à part.
+    const enregistre = await db.enregistrerUtilisateur({
       id,
       username,
       avatar,
@@ -252,7 +262,13 @@ authRouter.get("/discord/callback", async (req, res) => {
       guildTag,
       guildId: guildTag ? guildId : null,
       guildBadge,
+    }).then(() => true, (erreur) => {
+      console.warn(`[CineFlow] Base de données indisponible à la connexion : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
+      return false
     })
+    if (!enregistre) {
+      return erreurAuth(req, res, 503, "Connexion impossible", "Discord a bien accepté la connexion, mais la base de données du site ne répond pas. Réessaie dans un instant.")
+    }
     poserSession(res, id)
 
     res.redirect(cheminRetour(donneesEtat.r))
