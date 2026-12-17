@@ -97,6 +97,8 @@ export interface Utilisateur {
   username: string
   avatar?: string | null
   avatar_decoration?: string | null
+  /** Modérateur du panneau admin (posé par server.js). */
+  moderateur?: boolean
 }
 
 /** Favoris et liste du compte, en clés `type:id`. */

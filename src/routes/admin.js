@@ -6,16 +6,41 @@ import { avatarUrl, e, page } from "../render.js"
 
 export const adminRouter = express.Router()
 
-/** Identifiants Discord des administrateurs (ADMIN_DISCORD_IDS, séparés par des virgules). */
+/**
+ * Admin principal : identifiants Discord de ADMIN_DISCORD_IDS (séparés par des virgules).
+ * Seul l'admin principal gère les modérateurs.
+ */
 export function estAdmin(user) {
   if (!user?.id) return false
   const ids = String(process.env.ADMIN_DISCORD_IDS ?? "").split(",").map((id) => id.trim()).filter((id) => /^\d{5,32}$/.test(id))
   return ids.includes(String(user.id))
 }
 
+// Liste des modérateurs gardée 30 s en mémoire (vidée à chaque ajout ou retrait).
+let cacheModerateurs = null
+let cacheModerateursDate = 0
+export function oublierModerateurs() {
+  cacheModerateurs = null
+}
+
+/** Modérateur : mêmes droits que l'admin sur /admin, sauf gérer les modérateurs. */
+export async function estModerateur(user) {
+  if (!user?.id) return false
+  if (!cacheModerateurs || Date.now() - cacheModerateursDate > 30_000) {
+    cacheModerateurs = new Set(await db.idsModerateurs())
+    cacheModerateursDate = Date.now()
+  }
+  return cacheModerateurs.has(String(user.id))
+}
+
+/** Accès au panneau admin : admin principal ou modérateur. */
+export async function aAccesAdmin(user) {
+  return estAdmin(user) || await estModerateur(user).catch(() => false)
+}
+
 // Tout ce qui est sous /admin : 404 pour les autres (on ne révèle pas que la page existe).
-adminRouter.use((req, res, next) => {
-  if (!estAdmin(req.user)) {
+adminRouter.use(async (req, res, next) => {
+  if (!await aAccesAdmin(req.user)) {
     return res.status(404).send(page({
       titre: "Page introuvable",
       user: req.user,
@@ -200,6 +225,8 @@ adminRouter.get("/", async (req, res, next) => {
 
     const carte = (valeur, libelle) => `<div class="ad-carte"><b>${valeur}</b><span>${libelle}</span></div>`
 
+    const blocModerateurs = await htmlModerateurs(req)
+
     res.send(page({
       titre: "Admin",
       user: req.user,
@@ -251,10 +278,92 @@ adminRouter.get("/", async (req, res, next) => {
           ${top.length ? `<ol class="ad-top">${top.map((l) => `<li><span class="ad-quoi"><a href="/${l.media_type === "tv" ? "serie" : "film"}/${l.tmdb_id}">${e(titreDe(l))}</a></span><span class="ad-doux">${fmtDuree(l.secondes)} · ${l.spectateurs} spectateur${l.spectateurs > 1 ? "s" : ""}</span></li>`).join("")}</ol>`
             : `<p class="ad-doux">Pas encore de données.</p>`}
         </section>
+        ${blocModerateurs}
         <p class="ad-doux ad-note">Les lectures sont conservées 90 jours. Les visiteurs sans compte sont identifiés par un identifiant aléatoire (cookie), jamais par leur adresse IP.</p>
       </main>`,
     }))
   } catch (erreur) {
     next(erreur)
   }
+})
+
+// --- Modérateurs (admin principal uniquement) --------------------------------
+
+const MESSAGES_MOD = {
+  ajoute: "Modérateur ajouté.",
+  retire: "Modérateur retiré.",
+  deja: "Cette personne est déjà modératrice.",
+  invalide: "Identifiant Discord invalide : c'est un nombre de 17 à 20 chiffres (clic droit sur le profil › Copier l'identifiant).",
+  admin: "Cette personne est déjà admin principal.",
+  introuvable: "Cette personne n'était pas modératrice.",
+}
+
+async function htmlModerateurs(req) {
+  if (!estAdmin(req.user)) return ""
+  const mods = await db.listerModerateurs().catch(() => null)
+  const message = MESSAGES_MOD[String(req.query.mod ?? "")]
+  const ligne = (m) => `<li class="ad-mod">
+      ${m.username
+        ? `<img class="ad-avatar" src="${e(avatarUrl({ id: m.user_id, avatar: m.avatar }, 64))}" alt="" width="32" height="32">`
+        : `<span class="ad-avatar ad-anon" aria-hidden="true" style="width:32px;height:32px">?</span>`}
+      <span class="ad-mod-nom"><b>${e(m.username ?? "Jamais connecté")}</b><small>${e(m.user_id)} · ajouté ${fmtDate(m.added_at)}${m.added_by_name ? ` par ${e(m.added_by_name)}` : ""}</small></span>
+      <form method="post" action="/admin/moderateurs/retirer">
+        <input type="hidden" name="id" value="${e(m.user_id)}">
+        <button class="btn ad-btn-retirer" type="submit" aria-label="Retirer ${e(m.username ?? m.user_id)} des modérateurs">Retirer</button>
+      </form>
+    </li>`
+  return `<section class="ad-bloc" id="moderateurs">
+    <h2>Modérateurs <span class="ad-compte">${mods ? mods.length : "—"}</span></h2>
+    <p class="ad-doux">Ils ont accès à tout le panneau admin, sauf à cette section : ils ne peuvent pas ajouter ni retirer de modérateurs.</p>
+    ${message ? `<p class="ad-message" role="status">${e(message)}</p>` : ""}
+    ${mods === null ? `<p class="ad-doux">Liste indisponible (base de données injoignable).</p>`
+      : mods.length ? `<ul class="ad-mods">${mods.map(ligne).join("")}</ul>` : `<p class="ad-doux">Aucun modérateur pour l'instant.</p>`}
+    <form class="ad-filtres ad-mod-ajout" method="post" action="/admin/moderateurs">
+      <label class="sr-only" for="ad-mod-id">Identifiant Discord du nouveau modérateur</label>
+      <input id="ad-mod-id" class="ad-champ" name="id" inputmode="numeric" pattern="[0-9]{5,32}" maxlength="32" required autocomplete="off" placeholder="Identifiant Discord (ex. 123456789012345678)">
+      <button class="btn btn-principal" type="submit">Ajouter</button>
+    </form>
+  </section>`
+}
+
+/**
+ * POST réservés à l'admin principal. En plus du filtre d'origine global (server.js),
+ * on exige ici une origine (Origin ou Referer) présente et égale à ce site.
+ */
+function gardeAdminPrincipal(req, res, next) {
+  const source = req.get("origin") || req.get("referer") || ""
+  let hote = null
+  try {
+    hote = new URL(source).host
+  } catch {
+    hote = null
+  }
+  if (!estAdmin(req.user) || hote !== req.get("host")) {
+    return res.status(403).send(page({
+      titre: "Accès refusé",
+      user: req.user,
+      chemin: req.originalUrl,
+      corps: `<main class="page page-etroite"><p class="code-erreur">403</p><h1>Accès refusé</h1><p>Seul l'admin principal peut gérer les modérateurs.</p></main>`,
+    }))
+  }
+  next()
+}
+
+const retourMods = (res, code) => res.redirect(303, `/admin?mod=${code}#moderateurs`)
+
+adminRouter.post("/moderateurs", gardeAdminPrincipal, async (req, res) => {
+  const id = String(req.body?.id ?? "").trim()
+  if (!/^\d{5,32}$/.test(id)) return retourMods(res, "invalide")
+  if (estAdmin({ id })) return retourMods(res, "admin")
+  const ajoute = await db.ajouterModerateur(id, req.user.id)
+  oublierModerateurs()
+  return retourMods(res, ajoute ? "ajoute" : "deja")
+})
+
+adminRouter.post("/moderateurs/retirer", gardeAdminPrincipal, async (req, res) => {
+  const id = String(req.body?.id ?? "").trim()
+  if (!/^\d{5,32}$/.test(id)) return retourMods(res, "invalide")
+  const retire = await db.retirerModerateur(id)
+  oublierModerateurs()
+  return retourMods(res, retire ? "retire" : "introuvable")
 })

@@ -293,6 +293,19 @@ a.pf-stat:focus-visible{outline-offset:-2px}
 .ad-pages{display:flex;align-items:center;justify-content:center;gap:16px;margin:16px 0 0}
 .ad-pages span.btn{opacity:.4;pointer-events:none}
 
+/* Modérateurs (visible par l'admin principal seulement). */
+.ad-bloc>.ad-doux{margin:-6px 0 14px}
+.ad-message{margin:0 0 14px;padding:10px 14px;border:1px solid #ff003359;border-radius:10px;background:#ff003314;font-size:13.5px}
+.ad-mods{list-style:none;margin:0 0 14px;padding:0;border:1px solid #ffffff14;border-radius:14px;overflow:hidden}
+.ad-mod{display:flex;align-items:center;gap:12px;padding:10px 16px}
+.ad-mod+.ad-mod{border-top:1px solid #ffffff10}
+.ad-mod-nom{display:flex;flex-direction:column;flex:1;min-width:0;font-size:13.5px}
+.ad-mod-nom b{font-weight:600}
+.ad-mod-nom small{font-size:12px;color:var(--doux);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ad-mod form{margin:0}
+.ad-btn-retirer{height:34px;padding:0 14px;font-size:13px}
+.ad-mod-ajout{max-width:620px}
+
 .ad-top{list-style:none;margin:0;padding:0;border-top:1px solid #ffffff14;counter-reset:top}
 .ad-top li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid #ffffff14;counter-increment:top;justify-content:space-between}
 .ad-top li::before{content:counter(top,decimal-leading-zero);width:28px;font-size:12px;font-weight:600;color:var(--doux)}

@@ -200,6 +200,18 @@ async function migrer() {
       }
       await tx.query("UPDATE schema_version SET version = $1", [version + 1])
     }
+
+    // Tables idempotentes, hors numérotation : une base déjà migrée plus loin par une
+    // autre version du code (schema_version > migrations.length) les reçoit quand même.
+    // Modérateurs : mêmes droits que l'admin sur /admin, sauf gérer les modérateurs.
+    // Pas de clé étrangère vers users : on peut nommer quelqu'un qui ne s'est jamais connecté.
+    await tx.query(`
+      CREATE TABLE IF NOT EXISTS moderators (
+        user_id TEXT PRIMARY KEY,
+        added_by TEXT NOT NULL,
+        added_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `)
   })
 }
 
@@ -623,6 +635,45 @@ export async function activiteParVisiteur({ heures = 168, qui = null, type = nul
   const parId = new Map(groupes.map((g) => [g.visitor, { ...g, sessions: [] }]))
   for (const l of lectures) parId.get(l.visitor)?.sessions.push(l)
   return { total: groupes[0].total, visiteurs: [...parId.values()] }
+}
+
+// --- Modérateurs ------------------------------------------------------------
+
+const idDiscord = (id) => {
+  const valeur = String(id ?? "").trim()
+  if (!/^\d{5,32}$/.test(valeur)) throw new Error("Identifiant Discord invalide")
+  return valeur
+}
+
+/** Modérateurs, avec pseudo et avatar s'ils se sont déjà connectés. */
+export async function listerModerateurs() {
+  const { rows } = await query(`
+    SELECT m.user_id, m.added_by, m.added_at, u.username, u.avatar, a.username AS added_by_name
+    FROM moderators m
+    LEFT JOIN users u ON u.id = m.user_id
+    LEFT JOIN users a ON a.id = m.added_by
+    ORDER BY m.added_at
+  `)
+  return rows
+}
+
+export async function idsModerateurs() {
+  const { rows } = await query("SELECT user_id FROM moderators")
+  return rows.map((r) => r.user_id)
+}
+
+/** Renvoie false si la personne était déjà modératrice. */
+export async function ajouterModerateur(id, par) {
+  const { rowCount } = await query(
+    "INSERT INTO moderators (user_id, added_by) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [idDiscord(id), idDiscord(par)],
+  )
+  return rowCount > 0
+}
+
+export async function retirerModerateur(id) {
+  const { rowCount } = await query("DELETE FROM moderators WHERE user_id = $1", [idDiscord(id)])
+  return rowCount > 0
 }
 
 /** Titres (type + id) vus sur la période, pour retrouver un titre par son nom. */
