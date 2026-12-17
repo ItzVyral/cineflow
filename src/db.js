@@ -26,6 +26,9 @@ if (urlBase) {
     ssl: locale ? false : { rejectUnauthorized: false },
     max: Number(process.env.DATABASE_POOL_MAX) || 5,
     idleTimeoutMillis: 30_000,
+    // Sans délai, une base injoignable bloque la connexion indéfiniment
+    // (et le démarrage avec elle) : on abandonne au bout de 5 s.
+    connectionTimeoutMillis: 5_000,
   })
   // Une connexion inactive coupée par le serveur ne doit pas faire tomber le processus.
   pool.on("error", (erreur) => console.warn("[CineFlow] Connexion Postgres perdue :", erreur.message))

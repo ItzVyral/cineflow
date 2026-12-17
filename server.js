@@ -251,12 +251,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fichierPrincipal) {
     })
   }
 
-  // La base doit être migrée avant d’accepter des requêtes.
+  // La base est migrée avant d’accepter des requêtes. Si elle est injoignable,
+  // le site démarre quand même : les pages publiques restent accessibles.
   db.pret.then(
     () => demarrer(port),
     (erreur) => {
-      console.error("[CineFlow] Base de données inaccessible (DATABASE_URL ?) :", erreur?.message ?? erreur)
-      process.exit(1)
+      console.error("[CineFlow] Base de données inaccessible (DATABASE_URL ?), démarrage sans elle :", erreur?.message ?? erreur)
+      demarrer(port)
     },
   )
 }

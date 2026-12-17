@@ -3,8 +3,17 @@
 import * as db from "../../src/db.js"
 import { app } from "../../server.js"
 
-// Les migrations doivent être appliquées avant d'accepter des requêtes.
-await db.pret
+// On attend les migrations au plus 5 s. Si la base ne répond pas, le site
+// démarre quand même : les pages publiques restent accessibles, seules la
+// connexion, les favoris et l'historique échouent tant qu'elle est absente.
+// (Netlify abandonne une instance qui n'est pas prête dans les 10 s.)
+const etat = await Promise.race([
+  db.pret.then(() => "ok", (erreur) => erreur),
+  new Promise((ok) => setTimeout(ok, 5_000, new Error("délai de 5 s dépassé"))),
+])
+if (etat !== "ok") {
+  console.error("[CineFlow] Base de données indisponible au démarrage, le site démarre sans elle :", etat?.message ?? etat)
+}
 
 export default app
 
