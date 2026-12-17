@@ -56,9 +56,15 @@ function container({ media, origine, episode = null }) {
     .filter(Boolean).map((morceau) => (morceau === note ? morceau : md(morceau))).join("  ·  ")
   const genres = (media.genres ?? []).slice(0, 4).map(md).join(" · ")
 
+  // Les aperçus de liens n'interprètent ni « -# » ni un simple retour à la ligne :
+  // titre, infos et résumé sont donc trois blocs de texte distincts.
   const titre = episode
-    ? `## ▶ [${md(media.titre)}](${lienLecture})\n**${code(episode.saison, episode.episode)}**${episode.titre ? ` · ${md(episode.titre)}` : ""}`
+    ? `## ▶ [${md(media.titre)}](${lienLecture})`
     : `## [${md(media.titre)}](${base})`
+  const ligneEpisode = episode
+    ? `**${code(episode.saison, episode.episode)}**${episode.titre ? ` · ${md(episode.titre)}` : ""}`
+    : ""
+  const ligneInfos = [ligneEpisode, infos].filter(Boolean).join("  ·  ")
   const affiche = media.poster_path ? `${IMG}w342${media.poster_path}` : null
   const imageLarge = episode?.image
     ? `${IMG}w780${episode.image}`
@@ -66,13 +72,14 @@ function container({ media, origine, episode = null }) {
   const bandeAnnonce = lienBandeAnnonce(media.bandeAnnonce)
 
   const construire = (resume) => {
-    const texte = [titre, infos ? `-# ${infos}` : "", resume ? md(resume) : ""].filter(Boolean).join("\n")
-    const entete = affiche
-      ? { type: 9, components: [{ type: 10, content: texte }], accessory: { type: 11, media: { url: affiche }, description: md(media.titre).slice(0, 200) } }
-      : { type: 10, content: texte }
-    const composants = [entete]
+    // Une section accepte jusqu'à 3 blocs de texte à côté de la vignette.
+    const textes = [titre, ligneInfos, resume ? md(resume) : ""]
+      .filter(Boolean).map((content) => ({ type: 10, content }))
+    const composants = affiche
+      ? [{ type: 9, components: textes, accessory: { type: 11, media: { url: affiche }, description: md(media.titre).slice(0, 200) } }]
+      : textes
     if (imageLarge) composants.push({ type: 12, items: [{ media: { url: imageLarge } }] })
-    if (genres) composants.push({ type: 10, content: `-# ${genres}` })
+    if (genres) composants.push({ type: 10, content: `🎭 ${genres}` })
     composants.push({ type: 14, spacing: 1 })
     composants.push({
       type: 1,
