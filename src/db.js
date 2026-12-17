@@ -559,6 +559,85 @@ export async function sessionsRecentes({ visiteur = null, limite = 100 } = {}) {
   return rows
 }
 
+/**
+ * Lectures regroupées par visiteur pour le panneau admin, avec filtres et pagination.
+ * - heures : période (24, 168, 720)
+ * - qui : "comptes" | "anonymes" | null
+ * - type : "movie" | "tv" | null
+ * - nom : texte cherché dans le pseudo Discord ou l'identifiant anonyme (anon-xxxxxxxx)
+ * - cles : titres trouvés par la recherche ("movie:123"), combinés en OU avec nom
+ * - visiteur : un seul visiteur
+ * Renvoie { total, visiteurs: [{ visitor, user_id, username, avatar, lectures, secondes, last_at, sessions: [...] }] }.
+ */
+export async function activiteParVisiteur({ heures = 168, qui = null, type = null, nom = null, cles = [], visiteur = null, page = 1, parPage = 50, parVisiteur = 25 } = {}) {
+  const motif = nom ? `%${String(nom).replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null
+  const params = [
+    Math.max(1, Math.min(24 * 90, Number(heures) || 168)),
+    qui === "comptes" || qui === "anonymes" ? qui : null,
+    type === "movie" || type === "tv" ? type : null,
+    motif,
+    cles.join(","),
+    visiteur,
+  ]
+  const filtre = `
+    FROM watch_sessions s LEFT JOIN users u ON u.id = s.user_id
+    WHERE s.last_at > now() - make_interval(hours => $1)
+      AND ($2::text IS NULL OR ($2::text = 'comptes') = (s.user_id IS NOT NULL))
+      AND ($3::text IS NULL OR s.media_type = $3::text)
+      AND ($6::text IS NULL OR s.visitor = $6::text)
+      AND ($4::text IS NULL
+        OR u.username ILIKE $4::text
+        OR ('anon-' || left(s.visitor, 8)) ILIKE $4::text
+        OR (s.media_type || ':' || s.tmdb_id) = ANY(string_to_array($5::text, ',')))`
+
+  const taille = Math.max(1, Math.min(100, Number(parPage) || 50))
+  const decalage = (Math.max(1, Number(page) || 1) - 1) * taille
+  const { rows: groupes } = await query(`
+    SELECT g.*, u.username, u.avatar, COUNT(*) OVER()::int AS total
+    FROM (
+      SELECT s.visitor, MAX(s.user_id) AS user_id, COUNT(*)::int AS lectures,
+        COALESCE(SUM(s.seconds), 0)::int AS secondes, MAX(s.last_at) AS last_at
+      ${filtre}
+      GROUP BY s.visitor
+    ) g LEFT JOIN users u ON u.id = g.user_id
+    ORDER BY g.last_at DESC
+    LIMIT ${taille} OFFSET ${decalage}
+  `, params)
+  if (!groupes.length) {
+    // Page au-delà de la dernière : on renvoie quand même le total pour la navigation.
+    if (!decalage) return { total: 0, visiteurs: [] }
+    const { rows } = await query(`SELECT COUNT(DISTINCT s.visitor)::int AS total ${filtre}`, params)
+    return { total: rows[0]?.total ?? 0, visiteurs: [] }
+  }
+
+  // Les lectures des visiteurs de la page (les plus récentes d'abord, plafonnées par visiteur).
+  const { rows: lectures } = await query(`
+    SELECT * FROM (
+      SELECT ${COLONNES_SESSION}, ROW_NUMBER() OVER (PARTITION BY s.visitor ORDER BY s.last_at DESC) AS rang
+      ${filtre}
+        AND s.visitor = ANY(string_to_array($7::text, ','))
+    ) l WHERE l.rang <= ${Math.max(1, Math.min(100, Number(parVisiteur) || 25))}
+    ORDER BY l.last_at DESC
+  `, [...params, groupes.map((g) => g.visitor).join(",")])
+
+  const parId = new Map(groupes.map((g) => [g.visitor, { ...g, sessions: [] }]))
+  for (const l of lectures) parId.get(l.visitor)?.sessions.push(l)
+  return { total: groupes[0].total, visiteurs: [...parId.values()] }
+}
+
+/** Titres (type + id) vus sur la période, pour retrouver un titre par son nom. */
+export async function titresVus(heures = 168, limite = 300) {
+  const { rows } = await query(`
+    SELECT media_type, tmdb_id, MAX(last_at) AS last_at
+    FROM watch_sessions
+    WHERE last_at > now() - make_interval(hours => $1)
+    GROUP BY media_type, tmdb_id
+    ORDER BY last_at DESC
+    LIMIT $2
+  `, [Math.max(1, Math.min(24 * 90, Number(heures) || 168)), Math.max(1, Math.min(1000, Number(limite) || 300))])
+  return rows
+}
+
 export async function titresPopulaires(jours = 7, limite = 10) {
   const { rows } = await query(`
     SELECT media_type, tmdb_id, SUM(seconds)::int AS secondes, COUNT(DISTINCT visitor)::int AS spectateurs
