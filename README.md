@@ -183,7 +183,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `DISCORD_CLIENT_ID` | Client ID de l'application Discord. |
 | `DISCORD_CLIENT_SECRET` | Client Secret de l'application Discord. |
 | `DISCORD_REDIRECT_URI` | Plus nécessaire : l'URL de retour est déduite du domaine visité (`https://<domaine>/auth/discord/callback`). Seulement utilisée en secours si l'en-tête Host est invalide. |
-| `ADMIN_DISCORD_IDS` | Identifiants Discord ayant accès au panneau `/admin` (séparés par des virgules). |
+| `ADMIN_DISCORD_IDS` | Identifiants Discord des admins principaux du panneau `/admin` (séparés par des virgules). Eux seuls ajoutent ou retirent des modérateurs depuis `/admin` ; les modérateurs ont le même accès, sans la gestion des modérateurs. |
 | `DISCORD_SERVER_LINK` | Invitation du serveur Discord affichée dans le pied de page (facultatif). |
 | `SESSION_SECRET` | Secret HMAC des cookies de session, obligatoire en production. |
 | `THEME_NOEL` | Thème de Noël : `auto` (défaut, du 1er décembre au 6 janvier, heure de Paris), `on` pour le forcer, `off` pour le couper. |

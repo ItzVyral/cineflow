@@ -102,11 +102,6 @@ body.noel::before{background:
 /* La vignette active du bandeau se remplit en sucre d'orge. */
 .noel .hero-vignette-barre{background:repeating-linear-gradient(-45deg,#ff0033 0 4px,#fff3f5 4px 7px)}
 
-/* Top 10 : chiffres rouge, vert sapin et or. */
-.noel .carte-top10:nth-child(3n+1) .top10-rang{--c:#ff0033}
-.noel .carte-top10:nth-child(3n+2) .top10-rang{--c:#3ee08f}
-.noel .carte-top10:nth-child(3n) .top10-rang{--c:var(--or)}
-
 /* --- Titres de section : barre sucre d'orge ---------------------------------- */
 .noel main h2::before{width:5px;background:repeating-linear-gradient(135deg,#ff0033 0 4px,#fff3f5 4px 7px);
   box-shadow:0 0 14px #ff003380,0 0 0 1px #ff003326}

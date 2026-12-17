@@ -140,8 +140,12 @@ export function avatarDecorationUrl(user: Utilisateur | null | undefined): strin
   return `https://cdn.discordapp.com/avatar-decoration-presets/${encodeURIComponent(user.avatar_decoration)}.png?size=240&passthrough=true`
 }
 
-/** Lien Admin du menu (même règle que src/routes/admin.js). */
+/**
+ * Lien Admin du menu : admin principal (ADMIN_DISCORD_IDS) ou modérateur
+ * (`moderateur` posé par server.js). L'accès est revérifié dans src/routes/admin.js.
+ */
 export function estAdmin(user: Utilisateur | null | undefined): boolean {
+  if (user?.moderateur === true) return true
   const ids = String(process.env.ADMIN_DISCORD_IDS ?? "").split(",").map((id) => id.trim())
   return Boolean(user?.id) && ids.includes(String(user?.id))
 }

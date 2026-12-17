@@ -54,7 +54,7 @@ Maintenir `.env.example` à jour. Ne jamais mettre de clé dans une page, une UR
 - Fond `#101012`, cartes `#1c1c20`, texte `#f1f1f4`, texte doux `#a4a4ad`
 - Accent rouge `#FF0033` : boutons principaux, états actifs, focus, barre de progression
 - Police Inter, rayons 10 à 16 px
-- Disposition inspirée de HeiwaStream : en-tête en liens texte, bandeau plein écran avec vignettes, rangées d'affiches et de vignettes 16:9, Top 10 à chiffres détourés, fiche séparée du lecteur, pied de page en carte
+- Disposition inspirée de HeiwaStream : en-tête en liens texte, bandeau plein écran avec vignettes, rangées d'affiches et de vignettes 16:9, Top 10 à grands chiffres pleins gris sobres, fiche séparée du lecteur, pied de page en carte
 - Focus clavier visible, `prefers-reduced-motion` respecté, `aria-label` sur les boutons-icônes
 - Logo : `public/logo.svg` dans l'en-tête, `public/icone.svg` en favicon
 - Le pied de page garde la mention d'attribution TMDB (obligatoire)

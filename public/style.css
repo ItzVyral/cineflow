@@ -284,13 +284,12 @@ body>header.defile{height:62px;background:#0d0d10e0;backdrop-filter:blur(18px) s
 .carte-paysage .barre{left:14px;right:14px}
 .carte-paysage .titre-carte{margin-top:10px}
 
-/* Carte du Top 10 : chiffre détouré, affiche posée dessus. */
-.carte-top10{container-type:inline-size;display:flex;align-items:flex-end}
-.top10-rang{--c:#ff0033;flex:0 0 40%;margin-right:-9%;font-size:64cqw;font-weight:800;line-height:.74;letter-spacing:-.08em;text-align:right;
-  color:transparent;-webkit-text-stroke:2px var(--c);user-select:none;transform:translateY(5%);transition:color .3s}
-.carte-top10:nth-child(even) .top10-rang{--c:#ff7d95}
-.carte-top10[data-rang="10"] .top10-rang{font-size:46cqw;letter-spacing:-.12em}
-.carte-top10:hover .top10-rang{color:color-mix(in srgb,var(--c) 16%,transparent)}
+/* Carte du Top 10 : grand chiffre plein et sobre, à gauche de l'affiche, sans la chevaucher. */
+.carte-top10{container-type:inline-size;display:flex;align-items:flex-end;gap:3%}
+.top10-rang{flex:0 0 33%;font-size:56cqw;font-weight:800;line-height:.74;letter-spacing:-.07em;text-align:right;
+  color:#3a3a42;user-select:none;font-variant-numeric:tabular-nums;transition:color .3s}
+.carte-top10[data-rang="10"] .top10-rang{font-size:38cqw;letter-spacing:-.1em}
+.carte-top10:hover .top10-rang{color:#5a5a64}
 .carte-top10 .affiche{flex:1 1 auto;min-width:0;z-index:1}
 
 /* Survol à la souris : léger soulèvement, contour blanc, lueur rouge. */
@@ -456,7 +455,6 @@ footer.pied{position:relative;overflow:hidden;margin-top:clamp(36px,5vw,72px);pa
   .paysage-logo{left:10px;bottom:10px}
   .paysage-titre{left:10px;right:10px;bottom:9px}
   .barre{left:6px;right:6px;bottom:6px}
-  .top10-rang{-webkit-text-stroke-width:1.5px}
 
   .banniere-discord{border-radius:18px}
   .bd-motif{width:200px;height:200px;right:-50px}

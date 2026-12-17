@@ -8,7 +8,7 @@ import { rateLimit } from "express-rate-limit"
 import * as db from "./src/db.js"
 import { authRouter } from "./src/auth.js"
 import { lireCookie, middlewareSession } from "./src/session.js"
-import { adminRouter } from "./src/routes/admin.js"
+import { adminRouter, estAdmin, estModerateur } from "./src/routes/admin.js"
 import { apiRouter } from "./src/routes/api.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { webhookRouter } from "./src/routes/webhook.js"
@@ -76,6 +76,14 @@ app.use(express.static(path.join(racine, "public"), {
 }))
 
 app.use(middlewareSession(db))
+
+// Modérateurs : le menu du compte affiche le lien Admin (l'accès est revérifié sous /admin).
+app.use(async (req, res, next) => {
+  if (req.user && !estAdmin(req.user)) {
+    req.user = { ...req.user, moderateur: await estModerateur(req.user).catch(() => false) }
+  }
+  next()
+})
 
 // Identifiant anonyme et stable du visiteur pour les demandes de titres.
 // Cookie httpOnly : le navigateur ne peut pas le lire, et il ne contient
