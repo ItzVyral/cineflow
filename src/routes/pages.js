@@ -22,6 +22,7 @@ import {
   typeDepuisFiltre,
 } from "../media.js"
 import {
+  apercuMedia,
   avecNameplate,
   avatarAvecDecoration,
   badgesDiscord,
@@ -502,6 +503,11 @@ pagesRouter.get("/", async (req, res, next) => {
       chemin: req.originalUrl,
       nomPage: "accueil",
       description: "Les derniers films, séries et animés arrivés, à regarder en streaming.",
+      apercu: {
+        titre: "CineFlow · Films, séries et animés en streaming",
+        description: `Les derniers films, séries et animés arrivés, à regarder en streaming.${top10[0]?.titre ? `\n\nN°1 de la semaine : ${top10[0].titre}` : ""}`,
+        image: apercuMedia(medias.find((m) => m.backdrop_path)).image ?? null,
+      },
       corps: rendreAccueil({
         vedettes: medias.slice(0, 5),
         nouveautes: medias,
@@ -619,6 +625,7 @@ async function rendreLecture(req, res, next, {
     nomPage: "lecture",
     immersif: true,
     description: media.overview?.slice(0, 160),
+    apercu: apercuMedia(media, { lecture: true, episode: episodeCourant ?? (estSerie ? { saison, episode } : null) }),
     scripts: ["/app.js", "/player.js"],
     corps: corpsLecture({
       media,
@@ -755,6 +762,7 @@ async function rendreFiche(req, res, next, { type, id, saisonDemandee = null }) 
     chemin: req.originalUrl,
     nomPage: "fiche",
     description: media.overview?.slice(0, 160),
+    apercu: apercuMedia(media),
     corps: corpsFiche({
       media,
       type,

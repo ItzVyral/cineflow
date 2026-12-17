@@ -6,6 +6,21 @@ import { themeNoelActif } from "./Noel"
 import { PiedDePage } from "./PiedDePage"
 import type { Utilisateur } from "./types"
 
+/** Aperçu du lien (Discord, réseaux sociaux) : balises Open Graph. */
+export interface Apercu {
+  titre?: string
+  description?: string
+  /** URL absolue d'une image (Discord n'affiche pas le SVG). */
+  image?: string | null
+  /** Grande image sous le texte (true) ou vignette à droite (false). */
+  grandeImage?: boolean
+  type?: string
+  /** URL absolue de la page. */
+  url?: string
+  /** Couleur de la barre de l'aperçu Discord (balise theme-color servie aux robots d'aperçu). */
+  couleur?: string
+}
+
 export interface OptionsGabarit {
   titre: string
   actif?: string
@@ -19,6 +34,7 @@ export interface OptionsGabarit {
   asset?: (src: string) => string
   /** Page du lecteur : pas d'en-tête du site, la barre du lecteur le remplace. */
   immersif?: boolean
+  apercu?: Apercu
 }
 
 export function Gabarit({
@@ -32,6 +48,7 @@ export function Gabarit({
   scripts = ["/app.js"],
   asset = (src) => src,
   immersif = false,
+  apercu = {},
   children,
 }: OptionsGabarit & { children?: ReactNode }) {
   // Thème de Noël : CSS et JS chargés seulement pendant la saison.
@@ -43,9 +60,18 @@ export function Gabarit({
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-        <meta name="theme-color" content="#101012" />
+        <meta name="theme-color" content={apercu.couleur ?? "#101012"} />
         <title>{`${titre} · CineFlow`}</title>
         {description ? <meta name="description" content={description} /> : null}
+        <meta property="og:site_name" content="CineFlow" />
+        <meta property="og:locale" content="fr_FR" />
+        <meta property="og:type" content={apercu.type ?? "website"} />
+        <meta property="og:title" content={apercu.titre ?? titre} />
+        {apercu.description ?? description ? <meta property="og:description" content={apercu.description ?? description} /> : null}
+        {apercu.url ? <meta property="og:url" content={apercu.url} /> : null}
+        {apercu.image ? <meta property="og:image" content={apercu.image} /> : null}
+        {apercu.image ? <meta property="og:image:alt" content={apercu.titre ?? titre} /> : null}
+        <meta name="twitter:card" content={apercu.image && apercu.grandeImage !== false ? "summary_large_image" : "summary"} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -18,6 +19,7 @@ import {
   themeNoelActif,
 } from "../dist/ui.js"
 import { estPaletteNameplate, PALETTES_NAMEPLATE, urlNameplate } from "./nameplate.js"
+import { IMG } from "./media.js"
 
 export { avatarDecorationUrl, avatarUrl, lienDiscord, panneauHtml, rendreAccueil, rendreCatalogue, rendreFiche, rendreLecture, rendreRecherche, themeNoelActif }
 
@@ -159,13 +161,88 @@ export function pagination(pageActuelle, pages, type = "movie") {
   return `<nav class="pagination" aria-label="Pagination du catalogue">${liens.join("")}</nav>`
 }
 
+// --- Aperçu des liens (Discord, réseaux sociaux) -----------------------------
+
+// Contexte de la requête en cours, pour que page() connaisse l'adresse publique
+// du site et sache si c'est un robot d'aperçu qui demande la page.
+const contexteRequete = new AsyncLocalStorage()
+
+// Robots qui construisent les aperçus de liens.
+const ROBOTS_APERCU = /Discordbot|Twitterbot|facebookexternalhit|Slackbot|TelegramBot|WhatsApp/i
+
+/** Origine publique : SITE_URL si défini, sinon déduite de la requête (https hors local). */
+function originePublique(req) {
+  const site = String(process.env.SITE_URL ?? "").trim().replace(/\/+$/, "")
+  if (/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(site)) return site
+  const hote = String(req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim().toLowerCase()
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(hote)) return ""
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(hote)
+  return `${local ? req.protocol || "http" : "https"}://${hote}`
+}
+
+export function middlewareApercu(req, res, next) {
+  contexteRequete.run({
+    origine: originePublique(req),
+    chemin: req.path,
+    robot: ROBOTS_APERCU.test(String(req.get("user-agent") ?? "")),
+  }, next)
+}
+
+const COULEUR_APERCU = "#ff0033"
+
+/** Texte coupé proprement (sur un mot) pour une description d'aperçu. */
+function couper(texte, max) {
+  const propre = String(texte ?? "").replace(/\s+/g, " ").trim()
+  if (propre.length <= max) return propre
+  return `${propre.slice(0, max).replace(/\s+\S*$/, "")}…`
+}
+
+/**
+ * Aperçu d'un film ou d'une série : titre, ligne d'infos (note, année, genres,
+ * saisons), résumé et grande image du bandeau (backdrop TMDB).
+ */
+export function apercuMedia(media, { episode = null, lecture = false } = {}) {
+  if (!media) return {}
+  const serie = media.type === "tv"
+  const annee = String(media.date ?? "").slice(0, 4)
+  const note = Number(media.note) > 0 ? `★ ${Number(media.note).toFixed(1).replace(".", ",")}/10` : ""
+  const duree = !serie && Number(media.runtime) > 0
+    ? `${Math.floor(media.runtime / 60) ? `${Math.floor(media.runtime / 60)} h ` : ""}${String(media.runtime % 60).padStart(2, "0")} min`
+    : ""
+  const saisons = serie && Number(media.saisons) > 0 ? `${media.saisons} saison${media.saisons > 1 ? "s" : ""}` : ""
+  const infos = [note, annee, serie ? "Série" : "Film", saisons, duree, (media.genres ?? []).slice(0, 3).join(", ")]
+    .filter(Boolean).join(" · ")
+  const code = episode ? `S${String(episode.saison).padStart(2, "0")}E${String(episode.episode).padStart(2, "0")}` : ""
+  const titre = lecture
+    ? `▶ ${media.titre}${code ? ` · ${code}` : ""}${episode?.titre && !/^Épisode \d+$/.test(episode.titre) ? ` « ${episode.titre} »` : ""}`
+    : `${media.titre}${annee ? ` (${annee})` : ""}`
+  const resume = couper(episode?.resume || media.overview || media.slogan || "", 240)
+  const imageEpisode = lecture && episode?.image ? `${IMG}w780${episode.image}` : null
+  const image = imageEpisode ?? (media.backdrop_path ? `${IMG}w1280${media.backdrop_path}` : media.poster_path ? `${IMG}w500${media.poster_path}` : null)
+  return {
+    titre,
+    description: [infos, resume].filter(Boolean).join("\n\n"),
+    image,
+    grandeImage: Boolean(imageEpisode || media.backdrop_path),
+    type: serie ? (episode ? "video.episode" : "video.tv_show") : "video.movie",
+  }
+}
+
 /**
  * Page complète : gabarit TSX (src/ui/Gabarit.tsx). `corps` est soit du HTML
  * déjà échappé par e(), soit un élément React. Tout ce qui vient de la base ou
  * de TMDB doit être passé par e() dans les gabarits en chaînes.
  */
-export function page({ titre, corps, actif = "", user = null, recherche = "", chemin = "/", nomPage = "", description = "", scripts = ["/app.js"], immersif = false }) {
-  return rendreDocument({ titre, corps, actif, user, recherche, chemin, nomPage, description, scripts, asset, immersif })
+export function page({ titre, corps, actif = "", user = null, recherche = "", chemin = "/", nomPage = "", description = "", scripts = ["/app.js"], immersif = false, apercu = {} }) {
+  const contexte = contexteRequete.getStore()
+  const apercuComplet = {
+    ...apercu,
+    url: apercu.url ?? (contexte?.origine ? `${contexte.origine}${contexte.chemin}` : undefined),
+    // Barre rouge de l'aperçu Discord : servie aux seuls robots, pour ne pas
+    // colorer en rouge la barre d'adresse des navigateurs mobiles.
+    couleur: contexte?.robot ? COULEUR_APERCU : undefined,
+  }
+  return rendreDocument({ titre, corps, actif, user, recherche, chemin, nomPage, description, scripts, asset, immersif, apercu: apercuComplet })
 }
 
 const SCENES_ERREUR = {

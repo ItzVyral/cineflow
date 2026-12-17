@@ -12,7 +12,7 @@ import { adminRouter, estAdmin, estModerateur } from "./src/routes/admin.js"
 import { apiRouter } from "./src/routes/api.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { webhookRouter } from "./src/routes/webhook.js"
-import { pageErreur } from "./src/render.js"
+import { middlewareApercu, pageErreur } from "./src/render.js"
 
 const racine = path.dirname(fileURLToPath(import.meta.url))
 const enProduction = process.env.NODE_ENV === "production"
@@ -75,6 +75,7 @@ app.use(express.static(path.join(racine, "public"), {
   etag: true,
 }))
 
+app.use(middlewareApercu)
 app.use(middlewareSession(db))
 
 // Modérateurs : le menu du compte affiche le lien Admin (l'accès est revérifié sous /admin).
