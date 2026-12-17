@@ -17,6 +17,8 @@ export interface Apercu {
   type?: string
   /** URL absolue de la page. */
   url?: string
+  /** URL absolue du JSON « component embed » de Discord (container v2). */
+  composant?: string
   /** Couleur de la barre de l'aperçu Discord (balise theme-color servie aux robots d'aperçu). */
   couleur?: string
 }
@@ -71,6 +73,7 @@ export function Gabarit({
         {apercu.url ? <meta property="og:url" content={apercu.url} /> : null}
         {apercu.image ? <meta property="og:image" content={apercu.image} /> : null}
         {apercu.image ? <meta property="og:image:alt" content={apercu.titre ?? titre} /> : null}
+        {apercu.composant ? <link rel="discord:component-embed" type="application/json" href={apercu.composant} /> : null}
         <meta name="twitter:card" content={apercu.image && apercu.grandeImage !== false ? "summary_large_image" : "summary"} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
