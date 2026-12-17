@@ -58,6 +58,7 @@ Maintenir `.env.example` à jour. Ne jamais mettre de clé dans une page, une UR
 - Focus clavier visible, `prefers-reduced-motion` respecté, `aria-label` sur les boutons-icônes
 - Logo : `public/logo.svg` dans l'en-tête, `public/icone.svg` en favicon
 - Le pied de page garde la mention d'attribution TMDB (obligatoire)
+- Aperçus de liens (Discord…) : balises Open Graph via `apercu` de `page()` (`apercuMedia()` dans `src/render.js`) ; barre rouge `theme-color` servie aux seuls robots d'aperçu
 
 ## TMDB
 
