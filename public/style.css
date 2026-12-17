@@ -328,6 +328,8 @@ footer.pied{position:relative;overflow:hidden;margin-top:clamp(36px,5vw,72px);pa
 .pied-colonne a:hover,.pied-colonne a:focus-visible{color:#fff}
 .pied-colonne a:hover::after,.pied-colonne a:focus-visible::after{transform:scaleX(1);transform-origin:left}
 .pied-tmdb{grid-column:1/-1;margin:0;padding-top:20px;border-top:1px solid #ffffff10;font-size:12px;line-height:1.6;color:#8b8b94}
+.pied-tmdb a{color:#d4d4da;text-decoration:underline;text-decoration-color:#ff003399;text-underline-offset:3px}
+.pied-tmdb a:hover{color:#fff}
 .pied-bas{padding:28px 0 6px}
 .built{display:inline-flex;align-items:baseline;font-size:clamp(22px,2.4vw,28px);letter-spacing:-.01em;font-weight:700;color:#fff;cursor:default;border-radius:6px}
 .built-plus{display:inline-grid;grid-template-columns:0fr;transition:grid-template-columns .7s var(--pf-ease)}
