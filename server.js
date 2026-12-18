@@ -32,7 +32,7 @@ app.use(helmet({
       scriptSrcAttr: ["'none'"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      imgSrc: ["'self'", "data:", "https://image.tmdb.org", "https://cdn.discordapp.com"],
+      imgSrc: ["'self'", "data:", "https://image.tmdb.org", "https://cdn.discordapp.com", "https://api.dicebear.com"],
       frameSrc: [
         "https://heiwastream.fr",
         "https://www.youtube-nocookie.com",
@@ -92,18 +92,23 @@ app.use(async (req, res, next) => {
 // aucune donnée personnelle.
 const NOM_DEMANDEUR = "cineflow_requester"
 
+// Durée glissante : le cookie est reposé à chaque page (400 jours, le maximum
+// accepté par les navigateurs), il n'expire donc que sans visite pendant 400 jours.
+// Il ne dépend pas de l'adresse IP : un VPN ne le change pas.
+const DUREE_DEMANDEUR_MS = 400 * 24 * 60 * 60 * 1000
+
 app.use((req, res, next) => {
   let demandeur = lireCookie(req, NOM_DEMANDEUR)
   if (!demandeur || !/^[a-f0-9]{32,64}$/.test(demandeur)) {
     demandeur = crypto.randomBytes(24).toString("hex")
-    res.cookie(NOM_DEMANDEUR, demandeur, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: enProduction,
-      maxAge: 365 * 24 * 60 * 60 * 1000,
-      path: "/",
-    })
   }
+  res.cookie(NOM_DEMANDEUR, demandeur, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: enProduction,
+    maxAge: DUREE_DEMANDEUR_MS,
+    path: "/",
+  })
   req.requester = demandeur
   next()
 })

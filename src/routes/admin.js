@@ -3,6 +3,7 @@ import * as db from "../db.js"
 import { fiche } from "../heiwa.js"
 import { IMG } from "../media.js"
 import { avatarUrl, e, page } from "../render.js"
+import { avatarVisiteur, nomVisiteur } from "../visiteur.js"
 
 export const adminRouter = express.Router()
 
@@ -72,8 +73,8 @@ function ilYa(valeur) {
   return `il y a ${Math.round(secondes / 86400)} j`
 }
 
-/** Identifiant court et lisible d'un visiteur anonyme. */
-const anonyme = (visiteur) => `anon-${String(visiteur).slice(0, 8)}`
+/** Prénom stable d'un visiteur sans compte (src/visiteur.js). */
+const anonyme = (visiteur) => e(nomVisiteur(visiteur))
 
 /** Fiches TMDB des sessions (en cache via fiche(), une requête par titre distinct). */
 async function fiches(lignes) {
@@ -156,7 +157,7 @@ adminRouter.get("/", async (req, res, next) => {
     const nomDe = (l) => (l.user_id ? e(l.username ?? "Compte supprimé") : anonyme(l.visitor))
     const avatar = (l, taille = 28) => (l.user_id
       ? `<img class="ad-avatar" src="${e(avatarUrl({ id: l.user_id, avatar: l.avatar }, 64))}" alt="" width="${taille}" height="${taille}">`
-      : `<span class="ad-avatar ad-anon" aria-hidden="true" style="width:${taille}px;height:${taille}px">?</span>`)
+      : `<img class="ad-avatar ad-anon" src="${e(avatarVisiteur(l.visitor))}" alt="" width="${taille}" height="${taille}" loading="lazy">`)
     const lienVisiteur = (l) => urlAdmin(filtres, { visiteur: l.visitor, page: 1 })
     const code = (l) => (l.media_type === "tv" ? `S${String(l.season).padStart(2, "0")}E${String(l.episode).padStart(2, "0")}` : "")
     const titreDe = (l) => infos.get(`${l.media_type}:${l.tmdb_id}`)?.titre ?? `#${l.tmdb_id}`

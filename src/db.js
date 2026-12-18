@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { cleMedia, estTypeMedia } from "./media.js"
+import { PRENOMS, sqlIndexPrenom } from "./visiteur.js"
 
 /**
  * Base PostgreSQL.
@@ -576,7 +577,7 @@ export async function sessionsRecentes({ visiteur = null, limite = 100 } = {}) {
  * - heures : période (24, 168, 720)
  * - qui : "comptes" | "anonymes" | null
  * - type : "movie" | "tv" | null
- * - nom : texte cherché dans le pseudo Discord ou l'identifiant anonyme (anon-xxxxxxxx)
+ * - nom : texte cherché dans le pseudo Discord ou le prénom d'un visiteur sans compte (src/visiteur.js)
  * - cles : titres trouvés par la recherche ("movie:123"), combinés en OU avec nom
  * - visiteur : un seul visiteur
  * Renvoie { total, visiteurs: [{ visitor, user_id, username, avatar, lectures, secondes, last_at, sessions: [...] }] }.
@@ -590,6 +591,7 @@ export async function activiteParVisiteur({ heures = 168, qui = null, type = nul
     motif,
     cles.join(","),
     visiteur,
+    PRENOMS,
   ]
   const filtre = `
     FROM watch_sessions s LEFT JOIN users u ON u.id = s.user_id
@@ -599,7 +601,7 @@ export async function activiteParVisiteur({ heures = 168, qui = null, type = nul
       AND ($6::text IS NULL OR s.visitor = $6::text)
       AND ($4::text IS NULL
         OR u.username ILIKE $4::text
-        OR ('anon-' || left(s.visitor, 8)) ILIKE $4::text
+        OR (s.user_id IS NULL AND ($7::text[])[${sqlIndexPrenom("s.visitor")}] ILIKE $4::text)
         OR (s.media_type || ':' || s.tmdb_id) = ANY(string_to_array($5::text, ',')))`
 
   const taille = Math.max(1, Math.min(100, Number(parPage) || 50))
@@ -627,7 +629,7 @@ export async function activiteParVisiteur({ heures = 168, qui = null, type = nul
     SELECT * FROM (
       SELECT ${COLONNES_SESSION}, ROW_NUMBER() OVER (PARTITION BY s.visitor ORDER BY s.last_at DESC) AS rang
       ${filtre}
-        AND s.visitor = ANY(string_to_array($7::text, ','))
+        AND s.visitor = ANY(string_to_array($8::text, ','))
     ) l WHERE l.rang <= ${Math.max(1, Math.min(100, Number(parVisiteur) || 25))}
     ORDER BY l.last_at DESC
   `, [...params, groupes.map((g) => g.visitor).join(",")])
