@@ -1314,7 +1314,8 @@ pagesRouter.get("/mentions-legales", (req, res) => {
 
       <h2>Données personnelles</h2>
       <p>La connexion se fait avec Discord. CineFlow enregistre uniquement ton identifiant Discord, ton pseudo et les éléments publics de ton profil (avatar, décoration, bannière, badges), ainsi que tes favoris, ta liste, ta progression de lecture et tes titres récemment vus. Aucune adresse e-mail n'est collectée.</p>
-      <p>Pour suivre la fréquentation, chaque lecture est enregistrée (titre, épisode, heure, durée regardée), que tu sois connecté ou non. Sans compte, la lecture est rattachée à un identifiant aléatoire stocké dans un cookie, jamais à ton adresse IP. Ces données ne sont visibles que par l'administrateur du site et sont supprimées au bout de 90 jours.</p>
+      <p>Pour suivre la fréquentation, chaque lecture est enregistrée (titre, épisode, heure, durée regardée), que tu sois connecté ou non. Sans compte, la lecture est rattachée à un identifiant aléatoire stocké dans un cookie (et à un prénom et un avatar choisis automatiquement à partir de cet identifiant). Ces données ne sont visibles que par l'équipe du site (administrateur et modérateurs) et sont supprimées au bout de 90 jours.</p>
+      <p>Pour pouvoir bloquer un abus (bannissement), le site garde aussi une empreinte chiffrée de ton adresse IP, calculée avec une clé secrète : ton adresse IP n'est jamais enregistrée ni affichée en clair, et l'empreinte ne permet pas de la retrouver. Elle est supprimée au bout de 90 jours sans lecture. Les demandes de titres envoyées depuis le site sont gardées 90 jours pour l'équipe.</p>
       <p>Tu peux supprimer ton compte et toutes ces données à tout moment depuis la page <a class="lien" href="/profil">Profil</a>.</p>
 
       <h2>Cookies</h2>

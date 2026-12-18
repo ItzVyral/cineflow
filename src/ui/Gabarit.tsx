@@ -23,6 +23,13 @@ export interface Apercu {
   couleur?: string
 }
 
+/** Bandeau d'annonce réglé depuis /admin. */
+export interface Annonce {
+  texte: string
+  lien?: string | null
+  ton?: string
+}
+
 export interface OptionsGabarit {
   titre: string
   actif?: string
@@ -37,6 +44,7 @@ export interface OptionsGabarit {
   /** Page du lecteur : pas d'en-tête du site, la barre du lecteur le remplace. */
   immersif?: boolean
   apercu?: Apercu
+  annonce?: Annonce | null
 }
 
 export function Gabarit({
@@ -51,6 +59,7 @@ export function Gabarit({
   asset = (src) => src,
   immersif = false,
   apercu = {},
+  annonce = null,
   children,
 }: OptionsGabarit & { children?: ReactNode }) {
   // Thème de Noël : CSS et JS chargés seulement pendant la saison.
@@ -85,6 +94,14 @@ export function Gabarit({
       </head>
       <body className={[noel ? "noel" : "", immersif ? "immersif" : ""].filter(Boolean).join(" ") || undefined}
         data-connecte={user ? 1 : 0} data-page={nomPage}>
+        {annonce && !immersif
+          ? (
+            <div className={`annonce annonce-${annonce.ton ?? "info"}`} role="status">
+              <span>{annonce.texte}</span>
+              {annonce.lien ? <a href={annonce.lien}>En savoir plus</a> : null}
+            </div>
+          )
+          : null}
         {immersif ? null : <Entete actif={actif} user={user} recherche={recherche} chemin={chemin} noel={noel} />}
         {children}
         <PiedDePage noel={noel} />

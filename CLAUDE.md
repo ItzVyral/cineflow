@@ -113,6 +113,14 @@ Webhooks (facultatif) : `POST /heiwa/webhook`, répondre 200 tout de suite, vér
 - Pas de « Regarder ensemble », pas de bouton de téléchargement
 - Si `available` vaut `false` : état « Pas encore disponible » avec bouton « Demander ce titre »
 
+## Tableau de bord admin
+
+- `src/routes/admin.js` (pages en template strings avec `e()`), `public/admin.js` (confirmations, rafraîchissement de « En direct »), styles `.adm-*` dans `public/pages.css`
+- Réglages (lien Discord, Noël, annonce, maintenance) et bans gardés en mémoire 20 s par `src/reglages.js` ; Noël et Discord passent par `process.env` (lus par les composants)
+- Bans : `compte`, `appareil` (cookie `cineflow_requester`) ou `ip` (HMAC-SHA256 de l'IP avec `SESSION_SECRET`, jamais l'IP en clair) ; l'équipe n'est jamais bannie ni bloquée
+- Pause et message : file `commandes_lecteur`, rendue dans la réponse de `POST /api/activite` (signal du lecteur toutes les 15 s) ; `player.js` envoie `pause` au lecteur HeiwaStream
+- Toute action est journalisée (`journal_admin`) ; tables créées en `CREATE TABLE IF NOT EXISTS` (la base de production est en schéma 7 avec une table `settings` inconnue de ce code : ne pas réutiliser ce nom)
+
 ## Conventions
 
 - Échapper tout texte affiché avec `e()` dans les template strings ; en TSX, React échappe tout seul (jamais de `dangerouslySetInnerHTML` avec des données externes)

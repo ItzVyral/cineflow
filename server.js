@@ -14,6 +14,7 @@ import { embedRouter } from "./src/routes/embed.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { webhookRouter } from "./src/routes/webhook.js"
 import { middlewareApercu, pageErreur } from "./src/render.js"
+import { banPour, empreinteIp, ipClient, maintenanceActive, rafraichir, reglage } from "./src/reglages.js"
 
 const racine = path.dirname(fileURLToPath(import.meta.url))
 const enProduction = process.env.NODE_ENV === "production"
@@ -110,6 +111,35 @@ app.use((req, res, next) => {
     path: "/",
   })
   req.requester = demandeur
+  next()
+})
+
+// Bans et maintenance (réglés depuis /admin). L'équipe (admin, modérateurs) n'est
+// jamais bloquée ; /auth reste ouvert pour pouvoir se connecter, /embed pour les
+// aperçus Discord. L'IP ne sert qu'à calculer une empreinte comparée aux bans.
+const dateBan = (valeur) => new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+}).format(new Date(valeur))
+
+app.use(async (req, res, next) => {
+  await rafraichir()
+  req.ipHash = empreinteIp(ipClient(req))
+  const equipe = req.user && (estAdmin(req.user) || req.user.moderateur)
+  if (equipe || req.path.startsWith("/auth") || req.path.startsWith("/embed/")) return next()
+
+  const ban = banPour({ userId: req.user?.id, visiteur: req.requester, ipHash: req.ipHash })
+  if (ban) {
+    const texte = `${ban.motif ? `Motif : ${ban.motif}. ` : ""}${ban.fin ? `Fin de la suspension : ${dateBan(ban.fin)}.` : "Cette suspension est définitive."}`
+    if (req.path.startsWith("/api")) return res.status(403).json({ erreur: "Accès suspendu.", motif: ban.motif || null, fin: ban.fin || null })
+    return res.status(403).send(pageErreur(403, "Accès suspendu", texte, { user: req.user, chemin: "/" }))
+  }
+
+  if (maintenanceActive() && !req.path.startsWith("/admin")) {
+    res.set("Retry-After", "600")
+    const message = reglage("maintenanceMessage") || "CineFlow est en maintenance. Reviens dans quelques minutes."
+    if (req.path.startsWith("/api")) return res.status(503).json({ erreur: message })
+    return res.status(503).send(pageErreur(503, "Maintenance en cours", message, { user: req.user, chemin: "/" }))
+  }
   next()
 })
 

@@ -325,7 +325,9 @@ const [usersCols, historyCols, vuesCols] = await Promise.all([colonnes("users"),
 const tables = (await db.requeteBrute(
   "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY table_name",
 )).rows.map((t) => t.table_name)
-verifier("schéma : 9 tables", JSON.stringify(tables) === JSON.stringify(["favorites", "heiwa_cache", "history", "recently_viewed", "schema_version", "users", "watch_days", "watch_sessions", "watchlist"]), JSON.stringify(tables))
+// Tables migrées + tables idempotentes (modérateurs, tableau de bord admin).
+const tablesAttendues = ["bans", "commandes_lecteur", "demandes_envoyees", "favorites", "heiwa_cache", "history", "journal_admin", "moderators", "recently_viewed", "reglages", "schema_version", "users", "visiteurs_ip", "watch_days", "watch_sessions", "watchlist"]
+verifier(`schéma : ${tablesAttendues.length} tables`, JSON.stringify(tables) === JSON.stringify(tablesAttendues), JSON.stringify(tables))
 verifier("schéma : version à jour", (await db.requeteBrute("SELECT version FROM schema_version")).rows[0]?.version === db.versionSchema)
 verifier("schéma : users.nameplate", ["avatar_decoration", "nameplate_asset", "nameplate_palette"].every((n) => usersCols.has(n)))
 verifier("schéma : history.season/episode", ["season", "episode"].every((n) => historyCols.has(n)))

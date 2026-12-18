@@ -20,6 +20,7 @@ import {
 } from "../dist/ui.js"
 import { estPaletteNameplate, PALETTES_NAMEPLATE, urlNameplate } from "./nameplate.js"
 import { IMG } from "./media.js"
+import { annonce } from "./reglages.js"
 
 export { avatarDecorationUrl, avatarUrl, lienDiscord, panneauHtml, rendreAccueil, rendreCatalogue, rendreFiche, rendreLecture, rendreRecherche, themeNoelActif }
 
@@ -248,7 +249,7 @@ export function page({ titre, corps, actif = "", user = null, recherche = "", ch
     // colorer en rouge la barre d'adresse des navigateurs mobiles.
     couleur: contexte?.robot ? COULEUR_APERCU : undefined,
   }
-  return rendreDocument({ titre, corps, actif, user, recherche, chemin, nomPage, description, scripts, asset, immersif, apercu: apercuComplet })
+  return rendreDocument({ titre, corps, actif, user, recherche, chemin, nomPage, description, scripts, asset, immersif, apercu: apercuComplet, annonce: annonce() })
 }
 
 const SCENES_ERREUR = {

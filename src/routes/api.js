@@ -67,6 +67,11 @@ apiRouter.post("/activite/:type/:id", async (req, res) => {
     // mais il doit rester visible dans les journaux du serveur.
     console.warn(`[CineFlow] Activité non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`)
   }
+  // Empreinte d'IP (pour un ban par IP depuis /admin) et commande en attente
+  // envoyée par l'équipe (pause, message), rendue au lecteur dans la réponse.
+  await db.noterIpVisiteur(String(req.requester ?? ""), req.ipHash).catch(() => {})
+  const commande = await db.prendreCommande(String(req.requester ?? "")).catch(() => null)
+  if (commande) return res.json({ commande: commande.commande, message: commande.message || null })
   res.status(204).end()
 })
 
@@ -284,6 +289,9 @@ apiRouter.post("/demande", async (req, res) => {
       requester,
     })
     const statut = statutDemande(resultat)
+    // Copie locale pour l'onglet « Demandes » de /admin (HeiwaStream ne liste
+    // les demandes que visiteur par visiteur).
+    await db.noterDemande({ visiteur: requester, userId: req.user?.id ?? null, type, tmdbId: id, season, episode, statut }).catch(() => {})
 
     if (statut === "received" || statut === "joined") {
       compterDemande(requester)

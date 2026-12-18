@@ -875,3 +875,20 @@ body.immersif{padding-bottom:0}
   .slide .slide-contenu>*{opacity:1;transform:none}
   .img-attente{opacity:1}
 }
+
+/* Bandeau d'annonce (réglé depuis /admin › Réglages) : fixé au-dessus de l'en-tête. */
+.annonce{position:fixed;inset:0 0 auto;z-index:25;display:flex;align-items:center;justify-content:center;gap:12px;min-height:36px;padding:7px var(--marge);
+  font-size:13.5px;font-weight:600;text-align:center;color:#fff;background:#1c1c20;border-bottom:1px solid #ffffff1a}
+.annonce a{flex:none;color:inherit;text-decoration:underline;text-underline-offset:3px;opacity:.85}
+.annonce a:hover{opacity:1}
+.annonce-alerte{background:#ff0033}
+.annonce-fete{background:linear-gradient(90deg,#b3001f,#0f5132)}
+body:has(>.annonce){padding-top:36px}
+body:has(>.annonce)>header{top:36px}
+
+/* Message de l'équipe affiché sur la page du lecteur (pause ou message depuis /admin). */
+.message-equipe{position:fixed;left:50%;top:84px;z-index:120;transform:translateX(-50%);display:grid;gap:8px;width:min(440px,calc(100vw - 32px));padding:18px 20px;
+  border:1px solid #ffffff26;border-left:4px solid var(--rouge);border-radius:14px;background:#1c1c20f2;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 20px 60px #0009}
+.message-equipe strong{font-size:13px;letter-spacing:.02em;color:var(--rouge)}
+.message-equipe p{margin:0;font-size:15px;line-height:1.5;white-space:pre-wrap}
+.message-equipe .btn{justify-self:end}

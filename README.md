@@ -12,6 +12,15 @@ personnelles.
 
 ## Fonctionnalités
 
+- **Tableau de bord admin** (`/admin`, admin principal et modérateurs) :
+  vue d'ensemble (chiffres clés, graphique 30 jours, classements, dernières
+  actions), lectures **en direct** avec **pause à distance** et **message**
+  affiché sur le lecteur de la personne, **visiteurs** (recherche, filtres,
+  fiche avec historique et appareils), **bannissements** par compte Discord,
+  appareil (cookie) ou **IP** (empreinte HMAC, jamais l'IP en clair), avec
+  motif et durée, **demandes** de titres, **réglages du site** sans redéployer
+  (lien Discord, thème de Noël, bandeau d'annonce, mode maintenance),
+  **équipe** (modérateurs) et **journal** de toutes les actions.
 - **Recherche multi-type** : la recherche passe par `GET /find/{titre}` de
   HeiwaStream et couvre les films, les séries et les animés. Filtres
   « Tous / Films / Séries / Animés ». L'identifiant TMDB renvoyé par l'API (et
@@ -185,7 +194,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `DISCORD_REDIRECT_URI` | Plus nécessaire : l'URL de retour est déduite du domaine visité (`https://<domaine>/auth/discord/callback`). Seulement utilisée en secours si l'en-tête Host est invalide. |
 | `ADMIN_DISCORD_IDS` | Identifiants Discord des admins principaux du panneau `/admin` (séparés par des virgules). Eux seuls ajoutent ou retirent des modérateurs depuis `/admin` ; les modérateurs ont le même accès, sans la gestion des modérateurs. |
 | `DISCORD_SERVER_LINK` | Invitation du serveur Discord affichée dans le pied de page (facultatif). |
-| `SESSION_SECRET` | Secret HMAC des cookies de session, obligatoire en production. |
+| `SESSION_SECRET` | Secret HMAC des cookies de session, obligatoire en production. Sert aussi de clé à l'empreinte d'IP des bans : le changer rend les bans par IP existants inopérants. |
 | `THEME_NOEL` | Thème de Noël : `auto` (défaut, du 1er décembre au 6 janvier, heure de Paris), `on` pour le forcer, `off` pour le couper. |
 
 `.env` est ignoré par Git. `.env.example` ne contient que les noms des
@@ -243,6 +252,7 @@ public/
 | `/titre/:type/:id` | Ancienne adresse, redirigée en 301 vers `/film/:id` ou `/serie/:id`. |
 | `/recherche?q=…&type=tous\|movie\|tv\|anime` | Recherche HeiwaStream filtrée. |
 | `/catalogue?type=movie\|tv\|anime&page=N` | Catalogue paginé (20 pages). |
+| `/admin`, `/admin/direct`, `/admin/visiteurs`, `/admin/v/:visiteur`, `/admin/bans`, `/admin/demandes`, `/admin/reglages`, `/admin/equipe`, `/admin/journal` | Tableau de bord (équipe uniquement, 404 pour les autres). Actions en POST : `/admin/lecteur/pause`, `/admin/lecteur/message`, `/admin/bans`, `/admin/bans/lever`, `/admin/reglages`, `/admin/moderateurs[/retirer]`. |
 | `/favoris`, `/liste`, `/profil` | Données personnelles (connexion Discord requise). |
 | `/api/favoris\|liste\|historique\|avis/:type/:id` | JSON, session obligatoire. |
 | `POST /api/demande` | Demande de titre à HeiwaStream, publique, 3 par visiteur et par jour. |

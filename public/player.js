@@ -103,7 +103,8 @@
     }
     ecrireProgression(tout)
 
-    // Statistique de lecture (panneau admin), connecté ou non.
+    // Statistique de lecture (panneau admin), connecté ou non. La réponse peut
+    // contenir une commande de l'équipe : mettre en pause, afficher un message.
     fetch(`/api/activite/${type}/${id}`, {
       method: "POST",
       credentials: "same-origin",
@@ -115,7 +116,10 @@
         episode: estSerie ? episode : 0,
       }),
       keepalive,
-    }).catch(() => {})
+    })
+      .then((reponse) => (reponse.status === 200 ? reponse.json() : null))
+      .then((donnees) => { if (donnees?.commande) executerCommande(donnees) })
+      .catch(() => {})
 
     if (!connecte) return
     fetch(`/api/historique/${type}/${id}`, {
@@ -171,6 +175,31 @@
 
   function envoyerAuLecteur(message) {
     iframe?.contentWindow?.postMessage(message, ORIGINE_LECTEUR)
+  }
+
+  // Commande de l'équipe CineFlow (/admin › En direct) : pause et/ou message.
+  function executerCommande({ commande, message }) {
+    if (commande === "pause") envoyerAuLecteur({ heiwa: "pause" })
+    const texte = typeof message === "string" && message.trim()
+      ? message.trim()
+      : commande === "pause" ? "L'équipe CineFlow a mis ta lecture en pause." : ""
+    if (!texte) return
+    document.querySelector(".message-equipe")?.remove()
+    const bloc = document.createElement("div")
+    bloc.className = "message-equipe"
+    bloc.setAttribute("role", "alert")
+    const titre = document.createElement("strong")
+    titre.textContent = "Message de l'équipe CineFlow"
+    const corps = document.createElement("p")
+    corps.textContent = texte
+    const fermer = document.createElement("button")
+    fermer.type = "button"
+    fermer.className = "btn"
+    fermer.textContent = "OK"
+    fermer.addEventListener("click", () => bloc.remove())
+    bloc.append(titre, corps, fermer)
+    document.body.append(bloc)
+    fermer.focus()
   }
 
   function envoyerEpisode(numeroSaison, numeroEpisode) {

@@ -213,8 +213,71 @@ async function migrer() {
         added_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `)
+    // Tableau de bord admin (mêmes règles : idempotent, hors numérotation).
+    for (const instruction of TABLES_ADMIN.split(";").map((s) => s.trim()).filter(Boolean)) {
+      await tx.query(instruction)
+    }
   })
 }
+
+// Bans (compte Discord, appareil = cookie visiteur, ou empreinte d'IP), réglages
+// du site modifiables depuis /admin, journal des actions de l'équipe, commandes
+// envoyées à un lecteur (pause, message), dernière empreinte d'IP de chaque
+// visiteur (jamais l'IP en clair) et demandes de titres envoyées depuis le site.
+const TABLES_ADMIN = `
+  CREATE TABLE IF NOT EXISTS bans (
+    id BIGSERIAL PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('compte', 'appareil', 'ip')),
+    valeur TEXT NOT NULL,
+    motif TEXT NOT NULL DEFAULT '',
+    libelle TEXT NOT NULL DEFAULT '',
+    fin TIMESTAMPTZ,
+    par TEXT NOT NULL,
+    cree TIMESTAMPTZ NOT NULL DEFAULT now(),
+    leve TIMESTAMPTZ,
+    leve_par TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_bans_actifs ON bans(kind, valeur) WHERE leve IS NULL;
+  CREATE TABLE IF NOT EXISTS reglages (
+    cle TEXT PRIMARY KEY,
+    valeur TEXT NOT NULL,
+    maj TIMESTAMPTZ NOT NULL DEFAULT now(),
+    par TEXT
+  );
+  CREATE TABLE IF NOT EXISTS journal_admin (
+    id BIGSERIAL PRIMARY KEY,
+    par TEXT NOT NULL,
+    action TEXT NOT NULL,
+    cible TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    cree TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS idx_journal_admin_cree ON journal_admin(cree DESC);
+  CREATE TABLE IF NOT EXISTS commandes_lecteur (
+    visitor TEXT PRIMARY KEY,
+    commande TEXT NOT NULL CHECK (commande IN ('pause', 'message')),
+    message TEXT NOT NULL DEFAULT '',
+    par TEXT NOT NULL,
+    cree TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS visiteurs_ip (
+    visitor TEXT PRIMARY KEY,
+    ip_hash TEXT NOT NULL,
+    maj TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS idx_visiteurs_ip_hash ON visiteurs_ip(ip_hash);
+  CREATE TABLE IF NOT EXISTS demandes_envoyees (
+    id BIGSERIAL PRIMARY KEY,
+    visitor TEXT NOT NULL,
+    user_id TEXT,
+    media_type TEXT NOT NULL CHECK (media_type IN ('movie', 'tv')),
+    tmdb_id INTEGER NOT NULL,
+    season INTEGER,
+    episode INTEGER,
+    statut TEXT NOT NULL DEFAULT '',
+    cree TIMESTAMPTZ NOT NULL DEFAULT now()
+  )
+`
 
 /** Promesse résolue quand la base est prête (à attendre avant d'écouter). */
 export const pret = migrer()
@@ -530,6 +593,9 @@ export async function signalerActivite({ visiteur, userId = null, type, tmdbId, 
   if (Date.now() - dernierNettoyage > 3_600_000) {
     dernierNettoyage = Date.now()
     await query(`DELETE FROM watch_sessions WHERE last_at < clock_timestamp() - make_interval(days => $1)`, [CONSERVATION_JOURS]).catch(() => {})
+    await query(`DELETE FROM visiteurs_ip WHERE maj < now() - make_interval(days => $1)`, [CONSERVATION_JOURS]).catch(() => {})
+    await query(`DELETE FROM demandes_envoyees WHERE cree < now() - make_interval(days => $1)`, [CONSERVATION_JOURS]).catch(() => {})
+    await query(`DELETE FROM commandes_lecteur WHERE cree < now() - interval '1 hour'`).catch(() => {})
   }
 }
 
@@ -701,4 +767,230 @@ export async function titresPopulaires(jours = 7, limite = 10) {
     LIMIT $2
   `, [jours, limite])
   return rows
+}
+
+// --- Tableau de bord admin ----------------------------------------------------
+
+const VISITEUR = /^[a-f0-9]{32,64}$/
+const EMPREINTE = /^[a-f0-9]{64}$/
+
+/** Dernière empreinte d'IP connue d'un visiteur (HMAC, jamais l'IP en clair). */
+export async function noterIpVisiteur(visiteur, ipHash) {
+  if (!VISITEUR.test(String(visiteur)) || !EMPREINTE.test(String(ipHash))) return
+  await query(`
+    INSERT INTO visiteurs_ip (visitor, ip_hash) VALUES ($1, $2)
+    ON CONFLICT (visitor) DO UPDATE SET ip_hash = EXCLUDED.ip_hash, maj = now()
+  `, [visiteur, ipHash])
+}
+
+export async function ipVisiteur(visiteur) {
+  if (!VISITEUR.test(String(visiteur))) return null
+  const { rows } = await query("SELECT ip_hash FROM visiteurs_ip WHERE visitor = $1", [visiteur])
+  return rows[0]?.ip_hash ?? null
+}
+
+/** Nombre d'appareils (visiteurs) vus derrière la même empreinte d'IP. */
+export async function appareilsMemeIp(ipHash) {
+  if (!EMPREINTE.test(String(ipHash))) return 0
+  const { rows } = await query("SELECT COUNT(*)::int AS n FROM visiteurs_ip WHERE ip_hash = $1", [ipHash])
+  return rows[0]?.n ?? 0
+}
+
+// Bans
+
+const KINDS_BAN = new Set(["compte", "appareil", "ip"])
+
+/** Bans actifs (non levés et non expirés). */
+export async function bansActifs() {
+  const { rows } = await query(`
+    SELECT b.*, u.username AS par_nom
+    FROM bans b LEFT JOIN users u ON u.id = b.par
+    WHERE b.leve IS NULL AND (b.fin IS NULL OR b.fin > now())
+    ORDER BY b.cree DESC
+  `)
+  return rows
+}
+
+export async function historiqueBans(limite = 50) {
+  const { rows } = await query(`
+    SELECT b.*, u.username AS par_nom, l.username AS leve_par_nom
+    FROM bans b LEFT JOIN users u ON u.id = b.par LEFT JOIN users l ON l.id = b.leve_par
+    WHERE b.leve IS NOT NULL OR (b.fin IS NOT NULL AND b.fin <= now())
+    ORDER BY COALESCE(b.leve, b.fin) DESC
+    LIMIT $1
+  `, [Math.max(1, Math.min(200, Number(limite) || 50))])
+  return rows
+}
+
+/** Ajoute un ban ; renvoie son id. `heures` null = définitif. */
+export async function bannir({ kind, valeur, motif = "", libelle = "", heures = null, par }) {
+  if (!KINDS_BAN.has(kind)) throw new Error("Type de ban invalide")
+  const v = String(valeur ?? "")
+  if (kind === "compte" && !/^\d{5,32}$/.test(v)) throw new Error("Compte invalide")
+  if (kind === "appareil" && !VISITEUR.test(v)) throw new Error("Appareil invalide")
+  if (kind === "ip" && !EMPREINTE.test(v)) throw new Error("IP invalide")
+  const duree = heures == null ? null : Math.max(1, Math.min(24 * 3650, Number(heures) || 1))
+  const { rows } = await query(`
+    INSERT INTO bans (kind, valeur, motif, libelle, fin, par)
+    VALUES ($1, $2, $3, $4, CASE WHEN $5::int IS NULL THEN NULL ELSE now() + make_interval(hours => $5::int) END, $6)
+    RETURNING id
+  `, [kind, v, String(motif).slice(0, 300), String(libelle).slice(0, 100), duree, idDiscord(par)])
+  return rows[0].id
+}
+
+export async function leverBan(id, par) {
+  const { rows } = await query(
+    "UPDATE bans SET leve = now(), leve_par = $2 WHERE id = $1 AND leve IS NULL RETURNING kind, valeur, libelle",
+    [Number(id) || 0, idDiscord(par)],
+  )
+  return rows[0] ?? null
+}
+
+// Réglages
+
+export async function lireReglages() {
+  const { rows } = await query("SELECT cle, valeur, maj, par FROM reglages")
+  return rows
+}
+
+export async function ecrireReglage(cle, valeur, par) {
+  await query(`
+    INSERT INTO reglages (cle, valeur, par) VALUES ($1, $2, $3)
+    ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur, maj = now(), par = EXCLUDED.par
+  `, [String(cle).slice(0, 60), String(valeur).slice(0, 2000), idDiscord(par)])
+}
+
+// Journal
+
+export async function journaliser(par, action, cible = "", details = "") {
+  await query(
+    "INSERT INTO journal_admin (par, action, cible, details) VALUES ($1, $2, $3, $4)",
+    [idDiscord(par), String(action).slice(0, 60), String(cible).slice(0, 200), String(details).slice(0, 500)],
+  )
+}
+
+export async function lireJournal({ limite = 50, page = 1 } = {}) {
+  const taille = Math.max(1, Math.min(200, Number(limite) || 50))
+  const decalage = (Math.max(1, Number(page) || 1) - 1) * taille
+  const { rows } = await query(`
+    SELECT j.*, u.username AS par_nom, u.avatar AS par_avatar, COUNT(*) OVER()::int AS total
+    FROM journal_admin j LEFT JOIN users u ON u.id = j.par
+    ORDER BY j.cree DESC
+    LIMIT ${taille} OFFSET ${decalage}
+  `)
+  return { total: rows[0]?.total ?? 0, lignes: rows }
+}
+
+// Commandes vers le lecteur d'un visiteur (pause, message), lues au signal suivant.
+
+export async function commanderLecteur(visiteur, commande, message, par) {
+  if (!VISITEUR.test(String(visiteur))) throw new Error("Visiteur invalide")
+  if (!["pause", "message"].includes(commande)) throw new Error("Commande invalide")
+  await query(`
+    INSERT INTO commandes_lecteur (visitor, commande, message, par) VALUES ($1, $2, $3, $4)
+    ON CONFLICT (visitor) DO UPDATE SET commande = EXCLUDED.commande, message = EXCLUDED.message, par = EXCLUDED.par, cree = now()
+  `, [visiteur, commande, String(message ?? "").slice(0, 300), idDiscord(par)])
+}
+
+/** Commande en attente pour ce visiteur, retirée de la file (une seule lecture). */
+export async function prendreCommande(visiteur) {
+  if (!VISITEUR.test(String(visiteur))) return null
+  const { rows } = await query(
+    "DELETE FROM commandes_lecteur WHERE visitor = $1 AND cree > now() - interval '10 minutes' RETURNING commande, message",
+    [visiteur],
+  )
+  return rows[0] ?? null
+}
+
+export async function commandesEnAttente() {
+  const { rows } = await query("SELECT visitor, commande, cree FROM commandes_lecteur WHERE cree > now() - interval '10 minutes'")
+  return rows
+}
+
+// Demandes de titres envoyées depuis le site
+
+export async function noterDemande({ visiteur, userId = null, type, tmdbId, season = null, episode = null, statut = "" }) {
+  const id = verifierMedia(type, tmdbId)
+  await query(`
+    INSERT INTO demandes_envoyees (visitor, user_id, media_type, tmdb_id, season, episode, statut)
+    VALUES ($1, $2, $3, $4, $5, $6, $7)
+  `, [String(visiteur), userId, type, id, season, episode, String(statut).slice(0, 40)])
+}
+
+export async function listerDemandes({ limite = 50, page = 1 } = {}) {
+  const taille = Math.max(1, Math.min(200, Number(limite) || 50))
+  const decalage = (Math.max(1, Number(page) || 1) - 1) * taille
+  const { rows } = await query(`
+    SELECT d.*, u.username, u.avatar, COUNT(*) OVER()::int AS total
+    FROM demandes_envoyees d LEFT JOIN users u ON u.id = d.user_id
+    ORDER BY d.cree DESC
+    LIMIT ${taille} OFFSET ${decalage}
+  `)
+  return { total: rows[0]?.total ?? 0, lignes: rows }
+}
+
+/** Titres les plus demandés (30 jours). */
+export async function titresDemandes(limite = 10) {
+  const { rows } = await query(`
+    SELECT media_type, tmdb_id, COUNT(*)::int AS demandes, COUNT(DISTINCT visitor)::int AS personnes, MAX(cree) AS derniere
+    FROM demandes_envoyees WHERE cree > now() - interval '30 days'
+    GROUP BY media_type, tmdb_id ORDER BY demandes DESC, derniere DESC LIMIT $1
+  `, [Math.max(1, Math.min(50, Number(limite) || 10))])
+  return rows
+}
+
+// Statistiques
+
+/** Une ligne par jour (fuseau Paris) sur `jours` jours : secondes, visiteurs, lectures. */
+export async function activiteParJour(jours = 30) {
+  const n = Math.max(1, Math.min(90, Number(jours) || 30))
+  const { rows } = await query(`
+    SELECT to_char((last_at AT TIME ZONE 'Europe/Paris')::date, 'YYYY-MM-DD') AS jour,
+      COALESCE(SUM(seconds), 0)::int AS secondes,
+      COUNT(DISTINCT visitor)::int AS visiteurs,
+      COUNT(*)::int AS lectures
+    FROM watch_sessions
+    WHERE last_at > now() - make_interval(days => $1)
+    GROUP BY 1 ORDER BY 1
+  `, [n])
+  return rows
+}
+
+/** Résumé d'un visiteur : premier et dernier passage, totaux, compte lié. */
+export async function resumeVisiteur(visiteur) {
+  if (!VISITEUR.test(String(visiteur))) return null
+  const { rows } = await query(`
+    SELECT s.visitor, MAX(s.user_id) AS user_id, MIN(s.started_at) AS premier, MAX(s.last_at) AS dernier,
+      COUNT(*)::int AS lectures, COALESCE(SUM(s.seconds), 0)::int AS secondes,
+      COUNT(DISTINCT (s.media_type, s.tmdb_id))::int AS titres
+    FROM watch_sessions s WHERE s.visitor = $1 GROUP BY s.visitor
+  `, [visiteur])
+  if (!rows[0]) return null
+  const r = rows[0]
+  if (r.user_id) {
+    const u = await utilisateur(r.user_id).catch(() => null)
+    r.username = u?.username ?? null
+    r.avatar = u?.avatar ?? null
+  }
+  return r
+}
+
+/** Appareils (visiteurs) liés à un compte Discord. */
+export async function appareilsCompte(userId) {
+  const { rows } = await query(
+    "SELECT visitor, MAX(last_at) AS dernier FROM watch_sessions WHERE user_id = $1 GROUP BY visitor ORDER BY dernier DESC LIMIT 20",
+    [idDiscord(userId)],
+  )
+  return rows
+}
+
+export async function compteursSite() {
+  const { rows } = await query(`
+    SELECT
+      (SELECT COUNT(*) FROM users)::int AS comptes,
+      (SELECT COUNT(*) FROM users WHERE created_at > now() - interval '7 days')::int AS comptes7,
+      (SELECT COUNT(DISTINCT visitor) FROM watch_sessions WHERE last_at > now() - interval '30 days')::int AS visiteurs30,
+      (SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions WHERE last_at > now() - interval '30 days')::bigint AS secondes30
+  `)
+  return rows[0]
 }
