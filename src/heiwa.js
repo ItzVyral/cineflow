@@ -31,23 +31,61 @@ export class ErreurTmdb extends Error {
 }
 
 // --- Coupe-circuit ------------------------------------------------------------
-// Une requête refusée (429) compte quand même, et insister fait suspendre la clé.
-// Après un 429 (ou un 503), plus aucun appel ne part avant la fin de Retry-After :
-// les pages se rabattent sur le cache ou un état vide.
+// Les 429 ont tous le code rate_limited. Seul le message précise le quota.
+// En cas de format inconnu, on protège la clé entière.
+const pauses = new Map()
+let prochainNettoyage = 0
 
-let pauseJusqua = 0
+function portees(chemin, corps) {
+  const cles = ["global"]
+  if (chemin.startsWith("/export/")) cles.push("exports")
+  if (chemin === "/requests" && corps) cles.push("demandes", `demandeur:${corps.requester}`)
+  if (chemin === "/reviews" && corps) {
+    cles.push("avis", `auteur:${corps.reviewer}`, `titre:${corps.type}:${corps.tmdb}`)
+    if (corps.comment) cles.push("commentaires")
+  }
+  return cles
+}
+
+function quotaRefuse(message, cles) {
+  if (cles.includes("exports") && message.startsWith("Export limit:")) return "exports"
+  if (cles.includes("demandes") && message.startsWith("Request limit:")) {
+    if (message.includes("same requester")) return cles.find(c => c.startsWith("demandeur:"))
+    if (/per minute|per day for your key/.test(message)) return "demandes"
+  }
+  if (cles.includes("avis") && message.startsWith("Review limit:")) {
+    if (message.includes("same reviewer")) return cles.find(c => c.startsWith("auteur:"))
+    if (message.includes("same title")) return cles.find(c => c.startsWith("titre:"))
+    if (message.includes("with a comment") && cles.includes("commentaires")) return "commentaires"
+    if (/per minute|per day for your key/.test(message)) return "avis"
+  }
+  return "global"
+}
+
+function pauseActive(cles) {
+  const maintenant = Date.now()
+  if (maintenant >= prochainNettoyage) {
+    for (const [cle, pause] of pauses) if (pause.fin <= maintenant) pauses.delete(cle)
+    prochainNettoyage = maintenant + 60_000
+  }
+  let active
+  for (const cle of cles) {
+    const pause = pauses.get(cle)
+    if (pause && pause.fin > (active?.fin ?? maintenant)) active = pause
+  }
+  return active
+}
 
 function secondesRetryAfter(reponse, defaut) {
   const valeur = Number(reponse.headers.get("Retry-After"))
   return Number.isFinite(valeur) && valeur > 0 ? valeur : defaut
 }
 
-function mettreEnPause(reponse, defautSecondes) {
-  const fin = Date.now() + secondesRetryAfter(reponse, defautSecondes) * 1000
-  if (fin > pauseJusqua) {
-    pauseJusqua = fin
-    console.warn(`[CineFlow] HeiwaStream ${reponse.status} : plus d'appel pendant ${Math.round((fin - Date.now()) / 1000)} s.`)
-  }
+function mettreEnPause(reponse, donnees, cles, defaut) {
+  const cle = quotaRefuse(String(donnees?.message ?? ""), cles)
+  const fin = Date.now() + secondesRetryAfter(reponse, defaut) * 1000
+  if (fin > (pauses.get(cle)?.fin ?? 0)) pauses.set(cle, { fin, status: reponse.status })
+  return fin
 }
 
 /**
@@ -57,7 +95,13 @@ function mettreEnPause(reponse, defautSecondes) {
 export async function heiwa(chemin, options = {}) {
   const cle = process.env.HEIWA_CLE
   if (!cle) throw new ErreurHeiwa(503, "HEIWA_CLE est absent du .env")
-  if (Date.now() < pauseJusqua) throw new ErreurHeiwa(429, "HeiwaStream en pause (limite atteinte)")
+  const cles = portees(chemin, options.body)
+  const pause = pauseActive(cles)
+  if (pause) {
+    const erreur = new ErreurHeiwa(pause.status, "HeiwaStream en pause")
+    erreur.retryAfter = Math.max(1, Math.ceil((pause.fin - Date.now()) / 1000))
+    throw erreur
+  }
 
   const entetes = {
     Authorization: `Bearer ${cle}`,
@@ -78,10 +122,10 @@ export async function heiwa(chemin, options = {}) {
     signal: options.signal ?? AbortSignal.timeout(DELAI_MAX_MS),
   })
 
-  if (reponse.status === 429) mettreEnPause(reponse, 60)
-  else if (reponse.status === 503) mettreEnPause(reponse, 30)
-
-  const texte = await reponse.text()
+  const texte = await reponse.text().catch((erreur) => {
+    if (reponse.status !== 429 && reponse.status !== 503) throw erreur
+    return ""
+  })
   let donnees = null
   if (texte) {
     try {
@@ -93,7 +137,12 @@ export async function heiwa(chemin, options = {}) {
 
   if (!reponse.ok) {
     const message = donnees?.message ?? donnees?.error ?? `HeiwaStream ${reponse.status}`
-    throw new ErreurHeiwa(reponse.status, message, donnees)
+    const erreur = new ErreurHeiwa(reponse.status, message, donnees)
+    if (reponse.status === 429 || reponse.status === 503) {
+      const fin = mettreEnPause(reponse, donnees, cles, reponse.status === 429 ? 60 : 30)
+      erreur.retryAfter = Math.max(1, Math.ceil((fin - Date.now()) / 1000))
+    }
+    throw erreur
   }
 
   return donnees
@@ -570,7 +619,8 @@ async function rafraichirExport(nom) {
 
   // 2. Export HeiwaStream, conditionnel si on a déjà une version.
   const cle = process.env.HEIWA_CLE
-  if (!cle || Date.now() < etat.prochainEssai) return
+  const cles = portees(conf.chemin)
+  if (!cle || Date.now() < etat.prochainEssai || pauseActive(cles)) return
 
   const reponse = await fetch(BASE + conf.chemin, {
     headers: {
@@ -588,7 +638,11 @@ async function rafraichirExport(nom) {
     return
   }
   if (!reponse.ok) {
-    // 503 au redémarrage de HeiwaStream, 429 au-delà de 10 exports par heure.
+    if (reponse.status === 429) {
+      mettreEnPause(reponse, await reponse.json().catch(() => null), cles, 15 * 60)
+      return
+    }
+    // Un export en préparation (503) ne bloque pas l’autre.
     etat.prochainEssai = Date.now() + secondesRetryAfter(reponse, 15 * 60) * 1000
     console.warn(`[CineFlow] ${conf.chemin} : HeiwaStream ${reponse.status}, nouvel essai plus tard.`)
     await reponse.body?.cancel().catch(() => {})

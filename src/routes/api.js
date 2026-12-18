@@ -151,6 +151,13 @@ apiRouter.put("/historique/:type/:id", exigerConnexion, async (req, res) => {
 
 // --- Avis -------------------------------------------------------------------
 
+function limiteHeiwa(res, erreur, statut) {
+  const secondes = erreur.retryAfter
+  if (secondes) res.set("Retry-After", String(secondes))
+  const delai = !secondes ? "plus tard" : secondes < 60 ? `dans ${secondes} s` : `dans ${Math.ceil(secondes / 60)} min`
+  return res.status(429).json({ erreur: `Limite atteinte. Réessaie ${delai}.`, statut })
+}
+
 apiRouter.post("/avis/:type/:id", exigerConnexion, async (req, res) => {
   const media = lireMedia(req, res)
   if (!media) return
@@ -199,7 +206,7 @@ apiRouter.post("/avis/:type/:id", exigerConnexion, async (req, res) => {
     }
 
     if (erreur.status === 429) {
-      return res.status(429).json({ erreur: "Trop d'avis envoyés. Réessaie dans un instant." })
+      return limiteHeiwa(res, erreur)
     }
 
     if (erreur.status === 503 || erreur.corps?.error === "reviews_closed") {
@@ -356,10 +363,7 @@ apiRouter.post("/demande", async (req, res) => {
     const statut = statutDemande(erreur.corps)
 
     if (erreur.status === 429) {
-      return res.status(429).json({
-        erreur: "La limite de demandes est atteinte pour aujourd'hui. Réessaie demain.",
-        statut: statut ?? "limite",
-      })
+      return limiteHeiwa(res, erreur, statut ?? "limite")
     }
 
     if (statut === "already_available") {
