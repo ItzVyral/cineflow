@@ -171,17 +171,6 @@
     })
   }
 
-  // --- Projecteur : halo qui suit la souris sur les cartes -------------------
-  function projecteur() {
-    document.addEventListener("pointermove", (event) => {
-      const el = event.target.closest?.(".saison-carte, .vide-boite, .avis, .langue, .avis-cta, .form-avis, .err")
-      if (!el) return
-      const r = el.getBoundingClientRect()
-      el.style.setProperty("--px", `${event.clientX - r.left}px`)
-      el.style.setProperty("--py", `${event.clientY - r.top}px`)
-    }, { passive: true })
-  }
-
   // --- Compteurs du profil : défilement des chiffres --------------------------
   function compteurs() {
     const nombres = document.querySelectorAll("[data-compte]:not(.pf-nombre)")
@@ -435,7 +424,6 @@
     reveler()
     compteurs()
     ondes()
-    if (pointeurFin) projecteur()
     // Contenu ajouté plus tard (récents locaux, retours d'API) : images et rangées suivies aussi.
     new MutationObserver(() => {
       suivreImages()

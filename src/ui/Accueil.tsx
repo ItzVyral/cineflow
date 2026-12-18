@@ -48,11 +48,9 @@ export function EtatVide({ titre, texte, lien = "/", libelle = "Retour à l'accu
 function BanniereDiscord({ lien }: { lien: string }) {
   return (
     <section className="banniere-discord" aria-labelledby="titre-discord">
-      <Discord className="bd-motif" size={320} weight="Filled" aria-hidden="true" focusable="false" />
       <div className="bd-texte">
-        <p className="bd-etiquette">Communauté</p>
-        <h2 id="titre-discord">Rejoins CineFlow sur Discord</h2>
-        <p>Discute films, séries et animés avec la communauté CineFlow.</p>
+        <h2 id="titre-discord">Le serveur Discord de CineFlow</h2>
+        <p>Pour parler des sorties, demander un titre ou signaler un souci.</p>
       </div>
       <a className="btn btn-blanc" href={lien} target="_blank" rel="noopener noreferrer">
         <Discord size={20} weight="Filled" aria-hidden="true" focusable="false" />Rejoindre le Discord

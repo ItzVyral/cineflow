@@ -252,28 +252,8 @@ export function page({ titre, corps, actif = "", user = null, recherche = "", ch
   return rendreDocument({ titre, corps, actif, user, recherche, chemin, nomPage, description, scripts, asset, immersif, apercu: apercuComplet, annonce: annonce() })
 }
 
-const SCENES_ERREUR = {
-  403: "Accès coupé",
-  404: "Scène introuvable",
-  429: "Projection saturée",
-  500: "Bobine bloquée",
-  502: "Projecteur en panne",
-  503: "Salle fermée",
-}
-
-// Pendant le thème de Noël.
-const SCENES_ERREUR_NOEL = {
-  403: "Réservé aux lutins",
-  404: "Le traîneau s'est perdu",
-  429: "Embouteillage de traîneaux",
-  500: "Bobine gelée",
-  502: "Guirlande en court-circuit",
-  503: "Fermé pour le réveillon",
-}
-
 export function pageErreur(statut, titre, message, { user = null, chemin = "/" } = {}) {
   const code = String(statut)
-  const scene = (themeNoelActif() ? SCENES_ERREUR_NOEL[statut] : null) ?? SCENES_ERREUR[statut] ?? "Hors champ"
   return page({
     titre,
     user,
@@ -281,18 +261,17 @@ export function pageErreur(statut, titre, message, { user = null, chemin = "/" }
     nomPage: "erreur",
     corps: `<main class="page page-erreur">
       <section class="erreur" aria-labelledby="err-titre">
-        <p class="slide-etiquette"><span aria-hidden="true"></span>Erreur ${code} · ${e(scene)}</p>
         <p class="erreur-code" aria-hidden="true">${code}</p>
         <h1 class="erreur-titre" id="err-titre">${e(titre)}</h1>
         <p class="erreur-texte">${e(message)}</p>
         <form class="barre-recherche erreur-recherche" action="/recherche" method="get" role="search">
           <label class="sr-only" for="err-q">Rechercher un film, une série ou un animé</label>
-          <input id="err-q" type="search" name="q" placeholder="Un titre à retrouver ?" minlength="2" required autocomplete="off">
+          <input id="err-q" type="search" name="q" placeholder="Rechercher un titre" minlength="2" required autocomplete="off">
           <button type="submit" class="btn btn-blanc">Rechercher</button>
         </form>
         <nav class="erreur-liens" aria-label="Pages utiles">
           <a class="btn btn-principal" href="/">Retour à l'accueil</a>
-          <a class="btn btn-verre" href="/catalogue">Explorer le catalogue</a>
+          <a class="btn btn-verre" href="/catalogue">Catalogue</a>
         </nav>
       </section>
     </main>`,

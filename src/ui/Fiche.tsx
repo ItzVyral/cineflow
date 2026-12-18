@@ -107,7 +107,7 @@ function HerosFiche({ donnees }: { donnees: DonneesFiche }) {
         ? <img className="fiche-fond" src={source} srcSet={sources} sizes="100vw" alt="" fetchPriority="high" data-teinte="" />
         : null}
       <div className="fiche-heros-contenu">
-        <p className="slide-etiquette"><span aria-hidden="true" />{etiquette}</p>
+        <p className="slide-etiquette">{etiquette}</p>
         <h1 id="titre-fiche" className="fiche-titre">
           {logo ? <img className="fiche-logo" src={logo} alt={titre} /> : titre}
         </h1>

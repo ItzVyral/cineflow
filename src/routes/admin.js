@@ -268,7 +268,7 @@ function actionsLecteur(visiteur, { compact = false } = {}) {
   return `<div class="adm-actions-lecteur">
     <form method="post" action="/admin/lecteur/pause">
       <input type="hidden" name="visiteur" value="${e(visiteur)}">
-      <button class="adm-btn" type="submit">⏸ Pause</button>
+      <button class="adm-btn" type="submit">Pause</button>
     </form>
     <form class="adm-form-message" method="post" action="/admin/lecteur/message">
       <input type="hidden" name="visiteur" value="${e(visiteur)}">
@@ -368,7 +368,7 @@ adminRouter.get("/", async (req, res, next) => {
         </div>
       </div>`
 
-    await tableau(req, res, { actif: "accueil", titre: "Vue d'ensemble", sousTitre: `Bonjour ${e(req.user.username ?? "")} 👋 Voici ce qui se passe sur CineFlow.`, contenu })
+    await tableau(req, res, { actif: "accueil", titre: "Vue d'ensemble", contenu })
   } catch (erreur) {
     next(erreur)
   }
@@ -381,7 +381,7 @@ async function contenuDirect() {
   const enAttente = new Map(attente.map((c) => [c.visitor, c]))
   const infos = await fiches(enCours)
   const t = outilsTitres(infos)
-  if (!enCours.length) return `<div id="adm-direct" data-rafraichir="15">${vide("Personne ne regarde quelque chose en ce moment. Cette page se met à jour toute seule.")}</div>`
+  if (!enCours.length) return `<div id="adm-direct" data-rafraichir="15">${vide("Personne ne regarde en ce moment.")}</div>`
   return `<div id="adm-direct" data-rafraichir="15"><ul class="adm-lives">${enCours.map((l) => {
     const p = t.pourcent(l) ?? 0
     const fond = infos.get(`${l.media_type}:${l.tmdb_id}`)?.backdrop
@@ -394,7 +394,7 @@ async function contenuDirect() {
           <span class="adm-live-quoi">${t.quoi(l)}</span>
           <span class="adm-barre-prog" role="img" aria-label="${p} % regardé"><span style="width:${p}%"></span></span>
           <small class="adm-doux">${t.pourcent(l) === null ? "" : `${p} % · `}${fmtDuree(l.position)} / ${fmtDuree(l.duration)} · ${ilYa(l.last_at)}</small>
-          ${cmd ? `<small class="adm-attente">⏳ ${cmd.commande === "pause" ? "Pause" : "Message"} en attente de livraison</small>` : ""}
+          ${cmd ? `<small class="adm-attente">${cmd.commande === "pause" ? "Pause" : "Message"} en attente</small>` : ""}
         </div>
       </div>
       <div class="adm-live-bas">
@@ -413,7 +413,7 @@ adminRouter.get("/direct", async (req, res, next) => {
     await tableau(req, res, {
       actif: "direct",
       titre: "En direct",
-      sousTitre: "Les lectures en cours, mises à jour toutes les 15 secondes. La pause et les messages arrivent au prochain signal du lecteur (15 s maximum).",
+      sousTitre: "Mis à jour toutes les 15 s. Une pause ou un message arrive en 15 s au plus.",
       contenu,
     })
   } catch (erreur) {
@@ -551,7 +551,7 @@ adminRouter.get("/visiteurs", async (req, res, next) => {
     await tableau(req, res, {
       actif: "visiteurs",
       titre: "Visiteurs",
-      sousTitre: `${fmtNombre(activite.total)} personne${activite.total > 1 ? "s" : ""} sur ${periode.libelle}. Ouvre une fiche pour voir l'historique, mettre en pause ou bannir.`,
+      sousTitre: `${fmtNombre(activite.total)} personne${activite.total > 1 ? "s" : ""} sur ${periode.libelle}`,
       contenu,
     })
   } catch (erreur) {
@@ -592,7 +592,7 @@ adminRouter.get("/v/:visiteur", async (req, res, next) => {
       <section class="adm-carte adm-profil">
         ${avatar(resume, 72)}
         <div class="adm-profil-texte">
-          <h2>${nom} ${badgeType(resume)}${direct ? `<span class="adm-badge adm-badge-direct">● En train de regarder</span>` : ""}${equipe ? `<span class="adm-badge adm-badge-equipe">Équipe</span>` : ""}</h2>
+          <h2>${nom} ${badgeType(resume)}${direct ? `<span class="adm-badge adm-badge-direct">En lecture</span>` : ""}${equipe ? `<span class="adm-badge adm-badge-equipe">Équipe</span>` : ""}</h2>
           <p class="adm-doux">${resume.user_id ? `Discord ${e(resume.user_id)} · ` : `Prénom attribué automatiquement · `}premier passage ${fmtDate(resume.premier)} · dernier ${ilYa(resume.dernier)}</p>
           <div class="adm-mini-kpis">
             <span><b>${resume.lectures}</b> lectures</span>
@@ -651,7 +651,7 @@ adminRouter.get("/v/:visiteur", async (req, res, next) => {
           </tr>`).join("")}</tbody>
         </table></div>
       </section>
-      <p class="adm-note">L'adresse IP n'est jamais affichée ni stockée en clair : seule une empreinte chiffrée sert au ban.</p>`
+      <p class="adm-note">L'IP n'est ni affichée ni stockée en clair.</p>`
 
     await tableau(req, res, {
       actif: "visiteurs",
@@ -718,8 +718,8 @@ adminRouter.get("/bans", async (req, res, next) => {
           </tr>`).join("")}</tbody>
         </table></div>` : vide("Rien pour l'instant.")}
       </section>
-      <p class="adm-note">Un ban d'appareil se contourne en effaçant ses cookies ; un ban d'IP bloque toute la connexion (box, réseau d'école, partage mobile…). Le plus sûr : combiner les deux, et le compte Discord s'il y en a un.</p>`
-    await tableau(req, res, { actif: "bans", titre: "Bannissements", sousTitre: "Une personne bannie voit une page « Accès suspendu » avec le motif et la date de fin.", contenu })
+      <p class="adm-note">Un ban d'appareil saute si la personne efface ses cookies. Un ban d'IP bloque toute sa connexion, y compris les autres personnes du même réseau.</p>`
+    await tableau(req, res, { actif: "bans", titre: "Bannissements", contenu })
   } catch (erreur) {
     next(erreur)
   }
@@ -818,8 +818,8 @@ adminRouter.get("/demandes", async (req, res, next) => {
           ${numero < pages ? `<a class="adm-btn" href="/admin/demandes?p=${numero + 1}">Suivant ›</a>` : `<span class="adm-btn" aria-disabled="true">Suivant ›</span>`}
         </nav>` : ""}` : vide("Aucune demande enregistrée.")}
       </section>
-      <p class="adm-note">Les demandes envoyées depuis CineFlow (bouton « Demander ce titre »). HeiwaStream ne fournit pas de liste globale : son API ne rend les demandes que visiteur par visiteur. Les signalements du lecteur partent directement chez HeiwaStream et n'apparaissent pas ici.</p>`
-    await tableau(req, res, { actif: "demandes", titre: "Demandes de titres", sousTitre: "Ce que les visiteurs aimeraient voir arriver au catalogue.", contenu })
+      <p class="adm-note">Seulement les demandes faites depuis CineFlow. Les signalements du lecteur vont directement chez HeiwaStream.</p>`
+    await tableau(req, res, { actif: "demandes", titre: "Demandes de titres", contenu })
   } catch (erreur) {
     next(erreur)
   }
@@ -910,7 +910,7 @@ adminRouter.get("/reglages", async (req, res, next) => {
         </form>
       </section>
     </div>`
-    await tableau(req, res, { actif: "reglages", titre: "Réglages du site", sousTitre: "Appliqués à tout le site en moins de 20 secondes, sans redéployer.", contenu })
+    await tableau(req, res, { actif: "reglages", titre: "Réglages du site", sousTitre: "Appliqués en moins de 20 s.", contenu })
   } catch (erreur) {
     next(erreur)
   }
@@ -963,7 +963,7 @@ adminRouter.get("/equipe", async (req, res, next) => {
           <button class="adm-btn adm-btn-principal" type="submit">Ajouter un modérateur</button>
         </form>` : `<p class="adm-note">Seul l'admin principal peut ajouter ou retirer des modérateurs.</p>`}
       </section>`
-    await tableau(req, res, { actif: "equipe", titre: "Équipe", sousTitre: "Qui peut accéder au tableau de bord.", contenu })
+    await tableau(req, res, { actif: "equipe", titre: "Équipe", contenu })
   } catch (erreur) {
     next(erreur)
   }
@@ -992,23 +992,22 @@ adminRouter.post("/moderateurs/retirer", gardeAdminPrincipal, async (req, res) =
 // --- Journal ----------------------------------------------------------------------
 
 const ACTIONS = {
-  ban: { icone: "⛔", texte: "a banni" },
-  deban: { icone: "✅", texte: "a levé le ban de" },
-  pause: { icone: "⏸", texte: "a mis en pause" },
-  message: { icone: "💬", texte: "a envoyé un message à" },
-  reglage: { icone: "⚙️", texte: "a modifié le réglage" },
-  mod_ajout: { icone: "🛡️", texte: "a nommé modérateur" },
-  mod_retrait: { icone: "🛡️", texte: "a retiré des modérateurs" },
+  ban: "a banni",
+  deban: "a levé le ban de",
+  pause: "a mis en pause",
+  message: "a envoyé un message à",
+  reglage: "a modifié le réglage",
+  mod_ajout: "a nommé modérateur",
+  mod_retrait: "a retiré des modérateurs",
 }
 
 function ligneJournal(j) {
-  const a = ACTIONS[j.action] ?? { icone: "•", texte: j.action }
+  const texte = ACTIONS[j.action] ?? j.action
   const cible = VISITEUR.test(j.cible)
     ? `<a href="${lienFiche(j.cible)}">${e(nomVisiteur(j.cible))}</a>`
     : `<b>${e(j.cible)}</b>`
   return `<li>
-    <span class="adm-journal-icone" aria-hidden="true">${a.icone}</span>
-    <span class="adm-journal-texte"><b>${e(j.par_nom ?? j.par)}</b> ${e(a.texte)} ${cible}${j.details ? `<small>${e(j.details)}</small>` : ""}</span>
+    <span class="adm-journal-texte"><b>${e(j.par_nom ?? j.par)}</b> ${e(texte)} ${cible}${j.details ? `<small>${e(j.details)}</small>` : ""}</span>
     <time datetime="${new Date(j.cree).toISOString()}" title="${fmtDate(j.cree)}">${ilYa(j.cree)}</time>
   </li>`
 }
@@ -1026,7 +1025,7 @@ adminRouter.get("/journal", async (req, res, next) => {
         ${numero < pages ? `<a class="adm-btn" href="/admin/journal?p=${numero + 1}">Plus anciennes ›</a>` : `<span class="adm-btn" aria-disabled="true">Plus anciennes ›</span>`}
       </nav>` : ""}
     </section>`
-    await tableau(req, res, { actif: "journal", titre: "Journal", sousTitre: `${fmtNombre(total)} action${total > 1 ? "s" : ""} de l'équipe : bans, pauses, messages, réglages, modérateurs.`, contenu })
+    await tableau(req, res, { actif: "journal", titre: "Journal", sousTitre: `${fmtNombre(total)} action${total > 1 ? "s" : ""}`, contenu })
   } catch (erreur) {
     next(erreur)
   }

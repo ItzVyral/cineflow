@@ -30,7 +30,7 @@ function Diapo({ media, index, total }: { media: Media, index: number, total: nu
           fetchPriority={active ? "high" : "low"} loading={active ? undefined : "lazy"} />
         : null}
       <div className="slide-contenu">
-        <p className="slide-etiquette"><span aria-hidden="true" />{etiquette}</p>
+        <p className="slide-etiquette">{etiquette}</p>
         <div className="slide-titre">
           {logo ? <img className="slide-logo" src={logo} alt={titre} /> : <h2>{titre}</h2>}
         </div>

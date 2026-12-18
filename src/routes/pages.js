@@ -1070,7 +1070,6 @@ async function pageListe(req, res, { actif, nomPage, titre, lignes, videTitre, v
 
   const entete = (compte) => `<div class="pl-tete">
         <div>
-          <p class="pl-etiquette">( ${titre} )</p>
           <h1 class="pl-titre">${titre}</h1>
         </div>
         ${compte == null ? "" : `<p class="pl-compte" data-pl-compte="${compte}">${compte} titre${compte > 1 ? "s" : ""}</p>`}
@@ -1299,7 +1298,6 @@ pagesRouter.get("/mentions-legales", (req, res) => {
     nomPage: "mentions",
     description: "Mentions légales de CineFlow : éditeur, hébergement, données personnelles et crédits.",
     corps: `<main class="page page-etroite page-legal">
-      <p class="pl-etiquette">( Informations )</p>
       <h1 class="pl-titre">Mentions légales</h1>
 
       <h2>Éditeur</h2>
@@ -1391,7 +1389,6 @@ pagesRouter.get("/profil", async (req, res) => {
             ${avatarAvecDecoration(req.user, { taille: 148, cdn: 256, classe: "avatar-geant", alt: `Avatar de ${req.user.username}` })}
           </div>
           <p class="pf-etiquette">
-            <span class="pf-masque"><span>( Profil )</span></span>
             <span class="pf-masque"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.6 5.3A16.5 16.5 0 0 0 15.5 4l-.5 1a15 15 0 0 0-6 0l-.5-1a16.5 16.5 0 0 0-4.1 1.3C1.8 9.2 1.1 13 1.4 16.7A16.6 16.6 0 0 0 6.5 19.3l1-1.6a10.7 10.7 0 0 1-1.7-.8l.4-.3a11.8 11.8 0 0 0 11.6 0l.4.3a10.7 10.7 0 0 1-1.7.8l1 1.6a16.6 16.6 0 0 0 5.1-2.6c.4-4.3-.7-8-3-11.4zM8.7 14.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm6.6 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></svg>Connecté avec Discord</span></span>
           </p>
         </div>
