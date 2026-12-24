@@ -39,7 +39,7 @@ export interface OptionsGabarit {
   nomPage?: string
   description?: string
   scripts?: string[]
-  /** Ajoute la version (date du fichier) aux URL de public/ : voir asset() dans src/render.js. */
+  /** Ajoute la version (empreinte du fichier) aux URL de public/ : voir asset() dans src/render.js. */
   asset?: (src: string) => string
   /** Page du lecteur : pas d'en-tête du site, la barre du lecteur le remplace. */
   immersif?: boolean

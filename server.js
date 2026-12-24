@@ -2,6 +2,7 @@ import "dotenv/config"
 import crypto from "node:crypto"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import compression from "compression"
 import express from "express"
 import helmet from "helmet"
 import { rateLimit } from "express-rate-limit"
@@ -13,7 +14,7 @@ import { apiRouter } from "./src/routes/api.js"
 import { embedRouter } from "./src/routes/embed.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { webhookRouter } from "./src/routes/webhook.js"
-import { middlewareApercu, pageErreur } from "./src/render.js"
+import { middlewareApercu, pageErreur, versionAsset } from "./src/render.js"
 import { banPour, empreinteIp, ipClient, maintenanceActive, rafraichir, reglage } from "./src/reglages.js"
 
 const racine = path.dirname(fileURLToPath(import.meta.url))
@@ -23,6 +24,16 @@ const app = express()
 
 app.disable("x-powered-by")
 app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false)
+
+// Contrôle de santé de l'hébergeur, appelé toutes les quelques secondes : réponse
+// minuscule, sans session, ni base, ni rendu de page.
+app.get("/sante", (req, res) => {
+  res.set("Cache-Control", "no-store").type("text/plain").send("ok")
+})
+
+// Pages, JSON, CSS et JS compressés (brotli ou gzip) : la bande passante sortante
+// de l'hébergeur est limitée (5 Go par mois sur l'offre gratuite de Render).
+app.use(compression())
 
 app.use(helmet({
   contentSecurityPolicy: {
@@ -72,9 +83,19 @@ app.get("/.well-known/heiwastream.txt", (req, res, next) => {
   })
 })
 
-app.use(express.static(path.join(racine, "public"), {
-  maxAge: enProduction ? "1h" : 0,
+const dossierPublic = path.join(racine, "public")
+
+app.use(express.static(dossierPublic, {
+  maxAge: enProduction ? "1d" : 0,
   etag: true,
+  // L'adresse contient l'empreinte du contenu (?v=…, voir asset() dans render.js) :
+  // elle change avec le fichier, le navigateur peut donc le garder un an.
+  setHeaders(res, fichier) {
+    const version = res.req.query.v
+    if (!enProduction || !version) return
+    const src = `/${path.relative(dossierPublic, fichier).split(path.sep).join("/")}`
+    if (version === versionAsset(src)) res.set("Cache-Control", "public, max-age=31536000, immutable")
+  },
 }))
 
 app.use(middlewareApercu)

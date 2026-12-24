@@ -9,7 +9,7 @@ Site de streaming de films et séries. Données et images via TMDB, catalogue et
 - Pages pas encore passées en TSX : template strings dans `src/routes/pages.js`, avec `e()`
 - JS vanilla dans `public/` (app.js, motion.js, player.js, noel.js)
 - Icônes : `reicon-react` (https://reicon.dev)
-- Dépendances : `express`, `dotenv`, `react`, `react-dom`, `reicon-react`, `esbuild` (d'autres seulement si la tâche l'exige, ex. `pg`, `helmet`)
+- Dépendances : `express`, `compression`, `dotenv`, `react`, `react-dom`, `reicon-react`, `esbuild` (d'autres seulement si la tâche l'exige, ex. `pg`, `helmet`)
 
 ## Commandes
 

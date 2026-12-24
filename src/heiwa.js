@@ -1,4 +1,6 @@
 import "dotenv/config"
+import { promisify } from "node:util"
+import zlib from "node:zlib"
 import * as db from "./db.js"
 import { estTypeMedia } from "./media.js"
 
@@ -592,6 +594,26 @@ function lireEpisodes(compact) {
   return map.size ? { series: map } : null
 }
 
+// Les copies d'export pèsent plusieurs Mo et partent vers la base deux fois par
+// jour : ce trafic sortant compte dans la bande passante de l'hébergeur. Elles sont
+// donc compressées (« br: » + base64) ; les anciennes copies en JSON restent lisibles.
+const PREFIXE_BROTLI = "br:"
+const compresser = promisify(zlib.brotliCompress)
+const decompresser = promisify(zlib.brotliDecompress)
+
+async function emballerCopie(compact) {
+  const octets = await compresser(JSON.stringify(compact), {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+  })
+  return PREFIXE_BROTLI + octets.toString("base64")
+}
+
+async function deballerCopie(valeur) {
+  if (!valeur.startsWith(PREFIXE_BROTLI)) return JSON.parse(valeur)
+  const octets = await decompresser(Buffer.from(valeur.slice(PREFIXE_BROTLI.length), "base64"))
+  return JSON.parse(octets.toString("utf8"))
+}
+
 async function rafraichirExport(nom) {
   const conf = EXPORTS[nom]
   const etat = etatsExport[nom]
@@ -603,7 +625,7 @@ async function rafraichirExport(nom) {
     const ligne = await db.lireCacheHeiwa(conf.cle).catch(() => null)
     if (ligne) {
       try {
-        const index = conf.lire(JSON.parse(ligne.valeur))
+        const index = conf.lire(await deballerCopie(ligne.valeur))
         if (index) {
           etat.index = index
           etat.etag = ligne.etag
@@ -659,9 +681,11 @@ async function rafraichirExport(nom) {
   etat.etag = reponse.headers.get("ETag")
   etat.maj = Date.now()
   appliquerAjouts(nom)
-  db.ecrireCacheHeiwa(conf.cle, JSON.stringify(compact), etat.etag).catch((erreur) => {
-    console.warn(`[CineFlow] Copie de ${conf.chemin} non enregistrée : ${erreur?.message ?? erreur}`)
-  })
+  emballerCopie(compact)
+    .then((copie) => db.ecrireCacheHeiwa(conf.cle, copie, etat.etag))
+    .catch((erreur) => {
+      console.warn(`[CineFlow] Copie de ${conf.chemin} non enregistrée : ${erreur?.message ?? erreur}`)
+    })
 }
 
 /**

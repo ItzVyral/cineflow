@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks"
+import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -26,15 +27,31 @@ export { avatarDecorationUrl, avatarUrl, lienDiscord, panneauHtml, rendreAccueil
 
 const DOSSIER_PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public")
 
-/** Ajoute un paramètre de version basé sur la date du fichier pour éviter les caches obsolètes. */
-function asset(src) {
-  if (!src.startsWith("/")) return src
+const versions = new Map()
+
+/**
+ * Empreinte du contenu d'un fichier de public/, ou null s'il n'existe pas. Un
+ * déploiement qui ne change pas le fichier garde la même version (la date, elle,
+ * change à chaque fois) : les visiteurs ne le retéléchargent pas.
+ */
+export function versionAsset(src) {
   try {
-    const { mtimeMs } = fs.statSync(path.join(DOSSIER_PUBLIC, src.slice(1)))
-    return `${src}?v=${Math.floor(mtimeMs)}`
+    const fichier = path.join(DOSSIER_PUBLIC, src.slice(1))
+    const { mtimeMs } = fs.statSync(fichier)
+    const connue = versions.get(src)
+    if (connue?.mtimeMs === mtimeMs) return connue.version
+    const version = crypto.createHash("sha256").update(fs.readFileSync(fichier)).digest("hex").slice(0, 12)
+    versions.set(src, { mtimeMs, version })
+    return version
   } catch {
-    return src
+    return null
   }
+}
+
+/** Ajoute la version du fichier à son adresse pour éviter les caches obsolètes. */
+function asset(src) {
+  const version = src.startsWith("/") ? versionAsset(src) : null
+  return version ? `${src}?v=${version}` : src
 }
 
 // Échappement des pages encore écrites en chaînes de caractères. Les composants

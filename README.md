@@ -147,6 +147,20 @@ Supabase.
 
 Chaque push sur `main` redéploie automatiquement.
 
+### Bande passante
+
+L'offre gratuite de Render comprend 5 Go de trafic **sortant** par mois : réponses
+aux visiteurs, mais aussi envois vers Supabase et les API. Au-delà, sans moyen de
+paiement, le site est suspendu jusqu'au mois suivant. Pour rester en dessous :
+
+- pages, JSON, CSS et JS sont compressés par Express (`compression`, brotli ou gzip) ;
+- les adresses `/style.css?v=…` portent l'empreinte du fichier et sont gardées un
+  an par le navigateur, même après un redéploiement ;
+- le contrôle de santé appelle `/sante` (2 octets) et non l'accueil. Si le service
+  n'a pas été créé avec `render.yaml`, mettre `/sante` dans **Settings > Health
+  Check Path** ;
+- les copies d'export gardées dans `heiwa_cache` sont compressées.
+
 ## Configuration Discord
 
 1. Ouvre <https://discord.com/developers/applications> et crée une
@@ -248,6 +262,7 @@ public/
 | `/serie/:id/:saison` | Redirige vers le premier épisode disponible de la saison. |
 | `/serie/:id/:saison/panneau` | JSON du panneau pour la saison, l'épisode et la langue actifs (`Cache-Control: no-store`). |
 | `/embed/movie/:id.json`, `/embed/tv/:id.json`, `/embed/tv/:id/:saison/:episode.json` | Aperçu Discord en composants (« component embed », container v2 avec boutons), lu par Discord via `<link rel="discord:component-embed">` ; 3 000 octets max. |
+| `/sante` | Contrôle de santé de l'hébergeur : `ok`, sans session ni base. |
 | `POST /heiwa/webhook` | Webhook HeiwaStream (nouveautés), signé `X-Heiwa-Signature` ; `404` si non configuré, `401` si la signature ne correspond pas. |
 | `/titre/:type/:id` | Ancienne adresse, redirigée en 301 vers `/film/:id` ou `/serie/:id`. |
 | `/recherche?q=…&type=tous\|movie\|tv\|anime` | Recherche HeiwaStream filtrée. |

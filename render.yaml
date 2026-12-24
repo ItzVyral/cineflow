@@ -9,7 +9,8 @@ services:
     region: frankfurt
     buildCommand: npm ci
     startCommand: npm start
-    healthCheckPath: /
+    # Réponse de 2 octets : « / » générait l'accueil entier à chaque contrôle.
+    healthCheckPath: /sante
     autoDeploy: true
     envVars:
       - key: NODE_VERSION

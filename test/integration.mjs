@@ -165,6 +165,15 @@ verifier("/film/999999999 → 404", introuvable.statut === 404)
 verifier("/film/abc → 404", (await page("/film/abc")).statut === 404)
 verifier("/serie/46260/abc/1 → 404", (await page("/serie/46260/abc/1")).statut === 404)
 
+// --- Bande passante ----------------------------------------------------------
+
+const sante = await requete("/sante")
+verifier("GET /sante → 200, minuscule et sans cookie", sante.statut === 200 && sante.texte === "ok" && !sante.entetes.get("set-cookie"))
+verifier("accueil compressé", ["br", "gzip"].includes((await page("/", { entetes: { "Accept-Encoding": "br, gzip" } })).entetes.get("content-encoding")))
+const feuille = accueil.texte.match(/\/style\.css\?v=[0-9a-f]{12}/)?.[0]
+verifier("CSS : version = empreinte du contenu", Boolean(feuille))
+verifier("CSS compressé", ["br", "gzip"].includes((await requete(feuille ?? "/style.css", { entetes: { "Accept-Encoding": "br, gzip" } })).entetes.get("content-encoding")))
+
 // --- API : authentification et CSRF ----------------------------------------
 
 verifier("API sans cookie → 401", (await requete("/api/favoris/movie/550", { methode: "POST" })).statut === 401)
