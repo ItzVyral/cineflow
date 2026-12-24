@@ -134,7 +134,8 @@ par Render). Les données sont dans Supabase (voir ci-dessus).
 2. Sur https://dashboard.render.com : **New > Blueprint**, choisir le dépôt.
 3. Renseigner les valeurs demandées : `DATABASE_URL`, `HEIWA_CLE`, `HEIWA_SITE`, `TMDB_KEY`,
    `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (l'URL de retour Discord est
-   déduite automatiquement du domaine).
+   déduite automatiquement du domaine), `ADMIN_DISCORD_IDS` et
+   `DISCORD_SERVER_LINK`.
    `SESSION_SECRET` est généré automatiquement.
 4. Une fois en ligne :
    - ajouter l'URL de redirection dans l'application Discord (OAuth2) ;
