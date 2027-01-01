@@ -15,6 +15,7 @@ import { embedRouter } from "./src/routes/embed.js"
 import { pagesRouter } from "./src/routes/pages.js"
 import { webhookRouter } from "./src/routes/webhook.js"
 import { middlewareApercu, pageErreur, versionAsset } from "./src/render.js"
+import { middlewareRedirection } from "./src/redirection.js"
 import { banPour, empreinteIp, ipClient, maintenanceActive, rafraichir, reglage } from "./src/reglages.js"
 
 const racine = path.dirname(fileURLToPath(import.meta.url))
@@ -30,6 +31,10 @@ app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false)
 app.get("/sante", (req, res) => {
   res.set("Cache-Control", "no-store").type("text/plain").send("ok")
 })
+
+// Redirection générale (REDIRECTION_ACTIVE) : avant tout le reste, seul /sante répond
+// encore pour que l'hébergeur ne croie pas le site en panne.
+app.use(middlewareRedirection())
 
 // Pages, JSON, CSS et JS compressés (brotli ou gzip) : la bande passante sortante
 // de l'hébergeur est limitée (5 Go par mois sur l'offre gratuite de Render).
