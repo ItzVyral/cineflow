@@ -10,9 +10,10 @@
 # celles qui n'en sont pas. L'analyse des secrets ignore uniquement celles-ci :
 # - NODE_ENV et DATA_DIR : mots courants, présents partout dans le code ;
 # - HEIWA_SITE : identifiant public (pk_…), servi dans /.well-known/heiwastream.txt.
+# - REDIRECTION_ACTIVE et REDIRECTION_URL : réglage et adresse publics.
 # Ne jamais ajouter ici une vraie clé (HEIWA_CLE, SESSION_SECRET, DATABASE_URL…).
 [build.environment]
-  SECRETS_SCAN_OMIT_KEYS = "NODE_ENV,DATA_DIR,HEIWA_SITE"
+  SECRETS_SCAN_OMIT_KEYS = "NODE_ENV,DATA_DIR,HEIWA_SITE,REDIRECTION_ACTIVE,REDIRECTION_URL"
 
 [server]
   region = "fra"

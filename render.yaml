@@ -20,6 +20,11 @@ services:
       # Render est un reverse proxy de confiance (HTTPS, IP du visiteur)
       - key: TRUST_PROXY
         value: "1"
+      # 1 : tout le site redirige vers REDIRECTION_URL
+      - key: REDIRECTION_ACTIVE
+        value: "0"
+      - key: REDIRECTION_URL
+        sync: false
       # Supabase > Connect > Session pooler
       - key: DATABASE_URL
         sync: false

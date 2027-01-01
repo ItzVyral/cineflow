@@ -196,6 +196,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `PORT` | Port HTTP. Vide : premier port libre à partir de `3000`. |
 | `NODE_ENV` | `production` active les cookies `Secure` et le cache des fichiers statiques. |
 | `TRUST_PROXY` | `1` derrière un reverse proxy de confiance (HTTPS, IP cliente réelle). |
+| `REDIRECTION_ACTIVE` | `1` redirige tous les visiteurs vers `REDIRECTION_URL`, admin, API et webhook compris ; CineFlow n'affiche plus rien. `0` ou vide : site normal (défaut). Redémarrer ou redéployer après un changement. |
+| `REDIRECTION_URL` | Adresse complète de destination (`https://…`). Vide ou invalide : le site reste affiché et une erreur est écrite dans les logs. Ignorée si elle est sur le domaine visité (boucle). |
 | `DATABASE_URL` | Chaîne PostgreSQL (Supabase « Session pooler »). Vide : PGlite local. |
 | `DATA_DIR` | Dossier de la base PGlite locale si `DATABASE_URL` est vide (défaut `data`). |
 | `HEIWA_CLE` | Clé privée de l'API HeiwaStream. Ne jamais la diffuser. |
@@ -225,6 +227,7 @@ src/
 ├── heiwa.js            # client HeiwaStream, TMDB et cache mémoire
 ├── media.js            # types (movie/tv), filtres (anime), libellés de badge
 ├── nameplate.js        # validation des assets/palettes et URL CDN Discord
+├── redirection.js      # redirection générale du site (REDIRECTION_ACTIVE)
 ├── render.js           # lien entre les routes et les composants TSX, pages encore en chaînes
 ├── session.js          # cookie de session signé HMAC
 ├── ui/                 # composants React TSX rendus côté serveur (react-dom/server)

@@ -45,6 +45,7 @@ Découper en fichiers (auth.js, db.js, routes/…) quand `server.js` grossit, pl
 - `HEIWA_CLE` : clé API HeiwaStream (`hs_…`), serveur uniquement
 - `HEIWA_SITE` : identifiant public du lecteur (`pk_…`), visible dans les iframes
 - `TMDB_KEY` : clé TMDB v3, serveur uniquement
+- `REDIRECTION_ACTIVE` (`1`) et `REDIRECTION_URL` : redirigent tout le site vers une autre adresse (`src/redirection.js`, seul `/sante` répond encore)
 - `SITE_URL` : URL publique en https (pour le paramètre `logo` du lecteur), facultatif
 
 Maintenir `.env.example` à jour. Ne jamais mettre de clé dans une page, une URL ou un commit.
